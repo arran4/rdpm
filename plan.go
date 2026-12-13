@@ -1,0 +1,131 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+type Options struct {
+	Fetch, Pull, Persist, GPU bool
+	Engine, Agent             string
+}
+type Step struct {
+	Bin  string
+	Args []string
+}
+
+var agents = []string{"Ask me", "Shell", "Codex", "Codex resume", "Codex latest", "Antigravity", "Antigravity continue", "OpenCode server"}
+
+func command(o Options) (Step, error) {
+	if o.Engine != "podman" && o.Engine != "docker" {
+		return Step{}, fmt.Errorf("unknown engine")
+	}
+	s := Step{Bin: "run-dev-" + o.Engine + ".sh"}
+	if o.Persist {
+		s.Args = append(s.Args, "--persist-container")
+	}
+	if o.GPU {
+		s.Args = append(s.Args, "--gpu")
+	}
+	switch o.Agent {
+	case "Shell":
+	case "Codex":
+		s.Args = append(s.Args, "--", "codex")
+	case "Codex resume":
+		s.Args = append(s.Args, "--", "codex", "resume")
+	case "Codex latest":
+		s.Args = append(s.Args, "--", "codex", "resume", "--last")
+	case "Antigravity":
+		s.Args = append(s.Args, "--", "agy")
+	case "Antigravity continue":
+		s.Args = append(s.Args, "--", "agy", "--continue")
+	case "OpenCode server":
+		s.Args = append(s.Args, "--opencode", "--local")
+	default:
+		return Step{}, fmt.Errorf("choose an agent")
+	}
+	return s, nil
+}
+func gitSteps(p Project, b Branch, o Options) []Step {
+	if p.Kind != "git" && p.Kind != "worktree" {
+		return nil
+	}
+	var ss []Step
+	if o.Fetch {
+		ss = append(ss, Step{"git", []string{"fetch", "--all"}})
+	}
+	if b.Name != "" {
+		a := []string{"switch", "--no-guess"}
+		if b.Remote {
+			a = append(a, "--track")
+		}
+		a = append(a, "--", b.Name)
+		ss = append(ss, Step{"git", a})
+	}
+	return ss
+}
+func run(dir string, s Step) error {
+	fmt.Printf("\n$ %s %s\n", s.Bin, strings.Join(s.Args, " "))
+	c := exec.Command(s.Bin, s.Args...)
+	c.Dir = dir
+	c.Stdin = os.Stdin
+	c.Stdout = os.Stdout
+	c.Stderr = os.Stderr
+	return c.Run()
+}
+func execute(p Project, b Branch, o Options) error {
+	if p.Kind == "worktree" {
+		return fmt.Errorf("linked worktree container mounts are not supported yet; choose the main checkout")
+	}
+	s, e := command(o)
+	if e != nil {
+		return e
+	}
+	if _, e = exec.LookPath(s.Bin); e != nil {
+		return e
+	}
+	for _, g := range gitSteps(p, b, o) {
+		if e = run(p.Path, g); e != nil {
+			return fmt.Errorf("%s failed: %w", g.Args[0], e)
+		}
+	}
+	if p.Kind == "git" && o.Pull {
+		if _, e = output(p.Path, "git", "rev-parse", "--verify", "@{upstream}"); e == nil {
+			if e = run(p.Path, Step{"git", []string{"-c", "merge.autostash=false", "pull", "--ff-only", "--no-rebase", "--no-autostash"}}); e != nil {
+				return fmt.Errorf("pull failed: %w", e)
+			}
+		} else {
+			fmt.Println("No available upstream; skipping pull.")
+		}
+	}
+	return run(p.Path, s)
+}
+func inventory(engine string) (map[string]bool, string) {
+	m := map[string]bool{}
+	image := os.Getenv("DEV_IMAGE")
+	if image == "" {
+		image = "ghcr.io/arran4/dev-dotfiles-debian:latest"
+	}
+	s, e := output("", engine, "images", "--format", "{{.Repository}}:{{.Tag}}")
+	status := "image unknown"
+	if e == nil {
+		status = "image missing"
+		for _, l := range strings.Split(s, "\n") {
+			if l == image || strings.TrimPrefix(l, "docker.io/") == image {
+				status = "image cached"
+			}
+		}
+	}
+	s, e = output("", engine, "ps", "-a", "--format", "{{.Names}}")
+	if e != nil {
+		return nil, status
+	}
+	if e == nil {
+		for _, l := range strings.Split(s, "\n") {
+			m[l] = true
+		}
+	}
+	return m, status
+}
