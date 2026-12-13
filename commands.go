@@ -13,8 +13,8 @@ import (
 //
 // Flags:
 //
-//   root: --root Project directory; defaults to $HOME/Documents/Projects
-//   query: ... Optional initial project search terms
+//	root: --root Project directory; defaults to $HOME/Documents/Projects
+//	query: ... Optional initial project search terms
 func Run(root string, query ...string) error {
 	if root == "" {
 		home, err := os.UserHomeDir()

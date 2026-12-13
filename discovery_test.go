@@ -8,13 +8,13 @@ import (
 
 func TestDiscoverFS(t *testing.T) {
 	tree := fstest.MapFS{
-		"checkout/.git/config": {},
-		"worktree/.git":        {Data: []byte("gitdir: /elsewhere")},
-		"workspace/go.work":    {},
+		"checkout/.git/config":        {},
+		"worktree/.git":               {Data: []byte("gitdir: /elsewhere")},
+		"workspace/go.work":           {},
 		"workspace/child/.git/config": {},
-		"empty/file": {},
-		".hidden/file": {},
-		"ordinary-file": {},
+		"empty/file":                  {},
+		".hidden/file":                {},
+		"ordinary-file":               {},
 	}
 	got, err := discoverFS(tree, "/projects")
 	if err != nil {

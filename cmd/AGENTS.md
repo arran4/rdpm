@@ -13,7 +13,11 @@ Go Subcommand (`gosubc`) generates subcommand code for command-line interfaces (
 
 ## Regeneration
 
-Use the repository's documented, pinned generation command. Do not use an unpinned `@latest` invocation for reproducible generated output.
+Use the project-owned pinned regeneration command:
+
+```bash
+go generate .
+```
 
 
 ## How it works
