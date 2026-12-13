@@ -129,3 +129,40 @@ func TestLaunchFailureStops(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestDivergentPullDoesNotLaunch(t *testing.T) {
+	r := t.TempDir()
+	origin := filepath.Join(r, "origin")
+	git(t, r, "init", "--bare", "-b", "main", origin)
+	a := filepath.Join(r, "a")
+	b := filepath.Join(r, "b")
+	git(t, r, "clone", origin, a)
+	git(t, a, "config", "user.name", "test")
+	git(t, a, "config", "user.email", "test@example.invalid")
+	git(t, a, "commit", "--allow-empty", "-m", "first")
+	git(t, a, "push", "-u", "origin", "main")
+	git(t, r, "clone", origin, b)
+	git(t, b, "config", "user.name", "test")
+	git(t, b, "config", "user.email", "test@example.invalid")
+	git(t, b, "commit", "--allow-empty", "-m", "remote")
+	git(t, b, "push")
+	git(t, a, "commit", "--allow-empty", "-m", "local")
+	bin := t.TempDir()
+	marker := filepath.Join(r, "launched")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("MARKER", marker)
+	if e := os.WriteFile(filepath.Join(bin, "run-dev-podman.sh"), []byte("#!/bin/sh\ntouch \"$MARKER\"\n"), 0755); e != nil {
+		t.Fatal(e)
+	}
+	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Shell"}
+	p := Project{a, "a", "git"}
+	if e := execute(p, Branch{}, o); e == nil {
+		t.Fatal("divergent pull should fail")
+	}
+	if _, e := os.Stat(marker); !os.IsNotExist(e) {
+		t.Fatal("launched after divergent pull")
+	}
+	if s := gitStatus(p); !strings.Contains(s, "+1 -1") {
+		t.Fatal(s)
+	}
+}

@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -102,6 +104,10 @@ func size() (int, int) {
 }
 
 type result struct{ path, status string }
+type engineResult struct {
+	containers map[string]bool
+	image      string
+}
 
 func scan(ps []Project) chan result {
 	ch := make(chan result, len(ps))
@@ -131,12 +137,24 @@ func app(root, query string) error {
 	restore := func() { fmt.Print("\033[?25h\033[?1049l"); _, _ = tty(old) }
 	raw()
 	defer restore()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
 	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me"}
 	var ps []Project
 	var statuses map[string]string
 	var jobs chan result
 	var containers map[string]bool
 	var image string
+	var engineJobs chan engineResult
+	refreshEngine := func() {
+		containers = nil
+		image = "checking image…"
+		ch := make(chan engineResult, 1)
+		engineJobs = ch
+		engine := o.Engine
+		go func() { m, i := inventory(engine); ch <- engineResult{m, i} }()
+	}
 	idx, focus, opt := 0, 0, 0
 	var branch Branch
 	var chosen Project
@@ -156,7 +174,7 @@ func app(root, query string) error {
 		}
 		statuses = map[string]string{}
 		jobs = scan(ps)
-		containers, image = inventory(o.Engine)
+		refreshEngine()
 		idx = 0
 		chosen = Project{}
 		branch = Branch{}
@@ -168,6 +186,18 @@ func app(root, query string) error {
 	redraw := true
 	for {
 		dirty := false
+		select {
+		case <-signals:
+			return nil
+		default:
+		}
+		select {
+		case r := <-engineJobs:
+			containers, image = r.containers, r.image
+			dirty = true
+			engineJobs = nil
+		default:
+		}
 		for {
 			select {
 			case r := <-jobs:
@@ -180,7 +210,7 @@ func app(root, query string) error {
 	drained:
 		var list []Project
 		for _, v := range ps {
-			if matches(v.Name+" "+statuses[v.Path], query) {
+			if matches(v.Name+" "+v.Path, query) {
 				list = append(list, v)
 			}
 		}
@@ -209,7 +239,7 @@ func app(root, query string) error {
 		opts := []string{fmt.Sprintf("Fetch all: %t", o.Fetch), fmt.Sprintf("Pull ff-only: %t", o.Pull), "Engine: " + o.Engine, "Agent: " + o.Agent, fmt.Sprintf("Persistent container: %t", o.Persist), fmt.Sprintf("GPU: %t", o.GPU)}
 		var lines []string
 		lines = append(lines, "RDPM  "+root, "Search: "+query, "PROJECT  /  BRANCH · UPSTREAM · STATUS")
-		limit := h - 12
+		limit := h - 13
 		if limit < 1 {
 			limit = 1
 		}
@@ -246,9 +276,13 @@ func app(root, query string) error {
 			case "Branch":
 				lines = append(lines, "Search: "+input)
 				n := 0
+				first := mi - (h - 5) + 1
+				if first < 0 {
+					first = 0
+				}
 				for _, b := range bs {
 					if matches(b.Label, input) {
-						if n >= mi-h+5 && n <= mi+h-5 {
+						if n >= first && n < first+h-5 {
 							mark := "  "
 							if n == mi {
 								mark = "> "
@@ -259,7 +293,14 @@ func app(root, query string) error {
 					}
 				}
 			case "Worktree":
+				first := mi - (h - 4) + 1
+				if first < 0 {
+					first = 0
+				}
 				for i, v := range ws {
+					if i < first || i >= first+h-4 {
+						continue
+					}
 					mark := "  "
 					if i == mi {
 						mark = "> "
@@ -493,6 +534,12 @@ func app(root, query string) error {
 		case "F8":
 			modal = "Agent"
 			mi = 0
+			for i, a := range agents {
+				if a == o.Agent {
+					mi = i
+					break
+				}
+			}
 		case " ":
 			if focus == 0 {
 				query += k
@@ -512,7 +559,7 @@ func app(root, query string) error {
 				} else {
 					o.Engine = "podman"
 				}
-				containers, image = inventory(o.Engine)
+				refreshEngine()
 			case 3:
 				modal = "Agent"
 				mi = 0
