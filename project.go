@@ -3,6 +3,8 @@ package rdpm
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"path"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,36 +14,46 @@ import (
 
 type Project struct{ Path, Name, Kind string }
 
-func kind(path string) string {
-	if i, e := os.Stat(filepath.Join(path, ".git")); e == nil {
-		if i.IsDir() {
+func kind(dir string) string {
+	return kindFS(os.DirFS(dir), ".")
+}
+
+func kindFS(fsys fs.FS, dir string) string {
+	if info, err := fs.Stat(fsys, path.Join(dir, ".git")); err == nil {
+		if info.IsDir() {
 			return "git"
 		}
 		return "worktree"
 	}
-	if _, e := os.Stat(filepath.Join(path, "go.work")); e == nil {
+	if _, err := fs.Stat(fsys, path.Join(dir, "go.work")); err == nil {
 		return "workspace"
 	}
 	return "directory"
 }
+
 func discover(root string) ([]Project, error) {
-	es, e := os.ReadDir(root)
-	if e != nil {
-		return nil, e
+	return discoverFS(os.DirFS(root), root)
+}
+
+func discoverFS(fsys fs.FS, root string) ([]Project, error) {
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil, fmt.Errorf("read project directory %q: %w", root, err)
 	}
-	var ps []Project
-	for _, x := range es {
-		if strings.HasPrefix(x.Name(), ".") {
+	var projects []Project
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		p := filepath.Join(root, x.Name())
-		i, e := os.Stat(p)
-		if e == nil && i.IsDir() {
-			ps = append(ps, Project{p, x.Name(), kind(p)})
+		info, err := fs.Stat(fsys, name)
+		if err == nil && info.IsDir() {
+			projects = append(projects, Project{filepath.Join(root, name), name, kindFS(fsys, name)})
 		}
 	}
-	return ps, nil
+	return projects, nil
 }
+
 func output(dir, bin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

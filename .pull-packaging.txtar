@@ -1,0 +1,34 @@
+Linux host launcher packages. The dotfiles launcher and container engine are separately installed prerequisites.
+-- config.json --
+{
+  "description": "Keyboard-first development project and container launcher",
+  "license": "MIT",
+  "targets": {
+    "homebrew": {"dependencies": ["git", "coreutils"]},
+    "arch": {"dependencies": ["git", "coreutils"]},
+    "nix": {"dependencies": ["git", "coreutils"]},
+    "ebuild-binary": {
+      "category": "app-misc",
+      "dependencies": ["dev-vcs/git", "sys-apps/coreutils"],
+      "dodoc": ["LICENSE", "README.md"]
+    }
+  }
+}
+-- homebrew-binary.tmpl --
+class {{ rubyClass .Target.ID }} < Formula
+  desc {{json .Description}}
+  homepage {{json .Homepage}}
+  version {{json .Version}}
+  license "MIT"
+  depends_on :linux
+{{range .Assets}}  on_{{.OS}} do
+    on_{{.Arch}} do
+      url {{json .URL}}
+      sha256 {{json .SHA256}}
+    end
+  end
+{{end}}{{range .Target.Dependencies}}  depends_on {{json .}}
+{{end}}  def install
+{{range .Target.BinaryNames}}    bin.install {{json .}}
+{{end}}  end
+end

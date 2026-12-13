@@ -5,7 +5,7 @@ A keyboard-first Linux development project launcher for local Git checkouts, Go 
 ## Install and run
 
 ```sh
-go install github.com/arran4/rdpm@latest
+go install github.com/arran4/rdpm/cmd/rdpm@latest
 rdpm
 rdpm go-subcommand
 rdpm --root ~/src
@@ -17,10 +17,22 @@ Type to search, use arrows to select, Tab to focus options and Space to toggle. 
 
 Git defaults to fetch all and fast-forward-only pull when an upstream exists. Status compares against locally cached remote refs; fetch to refresh them. Failed Git operations stop launch. No automatic stash, reset, push or rebase. Non-Git directories including `go.work` roots launch without mutating child repositories; use F4 to browse children. Container and image status are best-effort local checks, not registry checks. Container defaults otherwise remain those of the launcher.
 
+## Packages
+
+Linux amd64 and arm64 archives and native DEB, RPM and APK packages are planned for the GitHub releases. Pull Packager supplies Linux Homebrew, Arch, Nix and Gentoo recipes. Install Git and the dotfiles development launcher separately; RDPM needs access to your host container engine. No Windows, macOS or Flatpak support is claimed.
+
 ## Development
 
+Go 1.26 or newer is needed to regenerate the CLI with the pinned gosubc tool. Normal builds use the Go version in go.mod. Edit the root application and command grammar, never generated CLI files.
+
 ```sh
-go test ./...
+go generate ./...
+```
+
+The project is MIT licensed.
+
+```sh
+go test -race ./...
 go vet ./...
 go build ./...
 ```

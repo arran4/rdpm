@@ -13,6 +13,7 @@ jobs:
       - run: go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 list
       - run: go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 validate
       - run: go generate ./...
+      - run: gofmt -w project.go discovery_test.go commands.go generate.go
       - run: go test -race ./...
       - run: go vet ./...
       - run: go build ./cmd/rdpm
@@ -20,8 +21,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import base64, pathlib, json
-          for root in ('cmd', 'man'):
-              for p in sorted(pathlib.Path(root).rglob('*')):
+          for root in ('cmd', 'man', 'project.go', 'discovery_test.go', 'commands.go', 'generate.go'):
+              for p in ([pathlib.Path(root)] if pathlib.Path(root).is_file() else sorted(pathlib.Path(root).rglob('*'))):
                   if p.is_file():
                       print('RDPM_FILE ' + json.dumps({'path': str(p), 'data': base64.b64encode(p.read_bytes()).decode()}))
           PY

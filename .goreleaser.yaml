@@ -1,0 +1,42 @@
+version: 2
+project_name: rdpm
+builds:
+  - id: rdpm
+    main: ./cmd/rdpm
+    binary: rdpm
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+archives:
+  - formats: [tar.gz]
+    files:
+      - LICENSE
+      - README.md
+      - man/rdpm.1
+nfpms:
+  - id: rdpm
+    formats: [deb, rpm, apk]
+    homepage: https://github.com/arran4/rdpm
+    description: Keyboard-first development project and container launcher
+    maintainer: Arran Ubels <arran@ubels.com.au>
+    license: MIT
+    bindir: /usr/bin
+    dependencies:
+      - git
+      - coreutils
+    contents:
+      - src: man/rdpm.1
+        dst: /usr/share/man/man1/rdpm.1
+      - src: LICENSE
+        dst: /usr/share/doc/rdpm/LICENSE
+checksum:
+  name_template: checksums.txt
+snapshot:
+  version_template: '{{ .Tag }}-next'
+changelog:
+  sort: asc
+release:
+  draft: true
+  prerelease: auto
