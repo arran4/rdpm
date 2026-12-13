@@ -1,28 +1,236 @@
-name: CI
-on: [push, pull_request]
+# Generated using:
+# https://arran4.github.io/blog/post/2026/043-canonical-github-actions-ci-cd-super-reference/
+name: CI/CD
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [build, release-major, release-minor, release-patch, release-rc, release-test, publish-tag]
+        default: build
+      release_version_override:
+        description: Existing recovery tag only
+        type: string
+        default: ''
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  generate:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      prepare: ${{ steps.route.outputs.prepare }}
+      publish: ${{ steps.route.outputs.publish }}
+      snapshot: ${{ steps.route.outputs.snapshot }}
+    steps:
+      - id: route
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          prepare=false
+          publish=false
+          snapshot=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            snapshot=true
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "$MODE" in
+              release-major|release-minor|release-patch|release-rc)
+                [[ "$GITHUB_REF" == refs/heads/main ]]
+                prepare=true
+                snapshot=true ;;
+              publish-tag)
+                [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]
+                publish=true ;;
+              release-test) snapshot=true ;;
+              build) snapshot=true ;;
+              *) exit 1 ;;
+            esac
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]
+            publish=true
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then snapshot=true; fi
+          if [[ "$GITHUB_REF" == refs/tags/*-test* ]]; then
+            publish=false
+            snapshot=true
+          fi
+          echo "prepare=$prepare" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: route
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
         with:
-          go-version: '1.26.x'
-      - run: go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 list
-      - run: go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 validate
-      - run: go generate ./...
-      - run: gofmt -w project.go discovery_test.go commands.go generate.go
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify module metadata
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: Check formatting
+        run: |
+          files=$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)
+          if [[ -n "$files" ]]; then printf '%s\n' "$files"; exit 1; fi
+      - run: go build ./...
       - run: go test -race ./...
       - run: go vet ./...
-      - run: go build ./cmd/rdpm
-      - name: Export generated source for bootstrap
+      - uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version: '1.26.x' # gosubc v0.0.36 requires Go 1.26; ordinary builds use go.mod above.
+      - name: Validate and regenerate CLI
         run: |
-          python3 - <<'PY'
-          import base64, pathlib, json
-          for root in ('cmd', 'man', 'project.go', 'discovery_test.go', 'commands.go', 'generate.go'):
-              for p in ([pathlib.Path(root)] if pathlib.Path(root).is_file() else sorted(pathlib.Path(root).rglob('*'))):
-                  if p.is_file():
-                      print('RDPM_FILE ' + json.dumps({'path': str(p), 'data': base64.b64encode(p.read_bytes()).decode()}))
-          PY
+          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 list
+          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 validate
+          go generate ./...
+          git diff --exit-code
+          test -z "$(git status --porcelain -- cmd man)"
+      - run: bash scripts/semver_calc_test.sh
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: check
+      - uses: goreleaser/goreleaser-action@v7
+        if: needs.route.outputs.snapshot == 'true'
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --snapshot --skip=publish --skip=sign --clean
+      - name: Smoke test snapshot archive
+        if: needs.route.outputs.snapshot == 'true'
+        run: |
+          set -euo pipefail
+          archive=$(find dist -maxdepth 1 -name 'rdpm_*_linux_amd64.tar.gz' -print -quit)
+          test -n "$archive"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          tar -xzf "$archive" -C "$tmp"
+          "$tmp/rdpm" --help
+          "$tmp/rdpm" version
+          test -s "$tmp/LICENSE"
+          test -s "$tmp/man/rdpm.1" || test -s "$tmp/rdpm.1"
+  prepare-release:
+    needs: [route, verify]
+    if: needs.route.outputs.prepare == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    concurrency:
+      group: rdpm-release-preparation
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Prepare immutable tag and dispatch publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.mode }}
+          RELEASE_VERSION_OVERRIDE: ${{ inputs.release_version_override }}
+        run: |
+          set -euo pipefail
+          git fetch origin main --tags
+          export ORIGIN_MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          next_tag="$(./scripts/semver_calc.sh)"
+          [[ "$(git rev-parse "refs/tags/$next_tag^{commit}")" == "$GITHUB_SHA" ]]
+          gh workflow run ci.yml --ref "$next_tag" -f mode=publish-tag
+  publisher:
+    needs: [route, verify]
+    if: needs.route.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: rdpm-publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$GITHUB_SHA" ]]
+          existing=false
+          if gh release view "$TAG" --json isDraft --jq '.isDraft == false' 2>/dev/null | grep -qx true; then
+            existing=true
+          fi
+          echo "existing=$existing" >> "$GITHUB_OUTPUT"
+          stable=false
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then stable=true; fi
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        if: steps.release.outputs.existing != 'true'
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v7
+        if: steps.release.outputs.existing != 'true'
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Attach stable package definitions
+        if: steps.release.outputs.existing != 'true' && steps.release.outputs.stable == 'true'
+        uses: arran4/pull-packager@v0.1.11
+        with:
+          mode: release
+          version: v0.1.11
+          tag: ${{ github.ref_name }}
+          upload: 'true'
+      - name: Verify release and publish completed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          STABLE: ${{ steps.release.outputs.stable }}
+          EXISTING: ${{ steps.release.outputs.existing }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          gh release download "$TAG" --pattern '*' --dir "$tmp"
+          (
+            cd "$tmp"
+            sha256sum -c checksums.txt
+            for arch in amd64 arm64; do
+              test -s "rdpm_${TAG#v}_linux_${arch}.tar.gz"
+            done
+            if [[ "$STABLE" == true ]]; then
+              jq -e --arg tag "$TAG" '.tag == $tag and (.files | length > 0)' pull-packager-index.json
+              jq -r '.files[] | [.sha256, .asset] | @tsv' pull-packager-index.json |
+                while IFS=$'\t' read -r digest asset; do
+                  [[ "$digest" =~ ^[a-f0-9]{64}$ && "$asset" =~ ^[A-Za-z0-9][A-Za-z0-9_.+-]*$ ]]
+                  printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
+                done
+            fi
+          )
+          [[ "$EXISTING" != true ]] || exit 0
+          if [[ "$STABLE" == true ]]; then
+            gh release edit "$TAG" --draft=false
+          else
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          fi
