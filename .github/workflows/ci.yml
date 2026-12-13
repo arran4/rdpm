@@ -3,13 +3,25 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  test:
+  generate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
+      - run: go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 list
+      - run: go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 validate
+      - run: go generate ./...
       - run: go test -race ./...
       - run: go vet ./...
-      - run: go build ./...
+      - run: go build ./cmd/rdpm
+      - name: Export generated source for bootstrap
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, json
+          for root in ('cmd', 'man'):
+              for p in sorted(pathlib.Path(root).rglob('*')):
+                  if p.is_file():
+                      print('RDPM_FILE ' + json.dumps({'path': str(p), 'data': base64.b64encode(p.read_bytes()).decode()}))
+          PY
