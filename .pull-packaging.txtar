@@ -1,0 +1,58 @@
+Linux host launcher packages. The dotfiles launcher and container engine are separately installed prerequisites.
+-- config.json --
+{
+  "description": "Keyboard-first development project and container launcher",
+  "license": "MIT",
+  "targets": {
+    "homebrew": {"dependencies": ["git", "coreutils"]},
+    "arch": {"dependencies": ["git", "coreutils"]},
+    "nix": {"dependencies": ["git", "coreutils"]},
+    "ebuild-binary": {
+      "category": "app-misc",
+      "dependencies": ["dev-vcs/git", "sys-apps/coreutils"],
+      "dodoc": ["LICENSE", "README.md"]
+    }
+  }
+}
+-- homebrew-binary.tmpl --
+class {{ rubyClass .Target.ID }} < Formula
+  desc {{json .Description}}
+  homepage {{json .Homepage}}
+  version {{json .Version}}
+  license "MIT"
+  depends_on :linux
+{{range .Assets}}  on_{{.OS}} do
+    on_{{.Arch}} do
+      url {{json .URL}}
+      sha256 {{json .SHA256}}
+    end
+  end
+{{end}}{{range .Target.Dependencies}}  depends_on {{json .}}
+{{end}}  def install
+{{range .Target.BinaryNames}}    bin.install {{json .}}
+{{end}}    man1.install "man/rdpm.1" if File.exist?("man/rdpm.1")
+    man1.install "rdpm.1" if File.exist?("rdpm.1")
+  end
+end
+-- arch-binary.tmpl --
+pkgname={{ shellQuote .Target.ID }}
+pkgver={{ shellQuote .Version }}
+pkgrel=1
+pkgdesc={{ shellQuote .Description }}
+arch=({{range .Assets}}{{if eq .Arch "intel"}}'x86_64'{{else}}'aarch64'{{end}} {{end}})
+url={{ shellQuote .Homepage }}
+license=('MIT')
+options=('!debug' '!strip')
+depends=('git' 'coreutils')
+{{range .Assets}}{{if eq .Arch "intel"}}source_x86_64{{else}}source_aarch64{{end}}=({{shellQuote .URL}})
+{{if eq .Arch "intel"}}sha256sums_x86_64{{else}}sha256sums_aarch64{{end}}=({{shellQuote .SHA256}})
+{{end}}
+package() {
+  install -Dm755 "$srcdir/rdpm" "$pkgdir/usr/bin/rdpm"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  if [[ -f "$srcdir/man/rdpm.1" ]]; then
+    install -Dm644 "$srcdir/man/rdpm.1" "$pkgdir/usr/share/man/man1/rdpm.1"
+  elif [[ -f "$srcdir/rdpm.1" ]]; then
+    install -Dm644 "$srcdir/rdpm.1" "$pkgdir/usr/share/man/man1/rdpm.1"
+  fi
+}

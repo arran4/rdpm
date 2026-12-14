@@ -1,7 +1,6 @@
-package main
+package rdpm
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -629,17 +628,4 @@ func containerLabel(m map[string]bool, p Project) string {
 		return "exists"
 	}
 	return "not listed"
-}
-func main() {
-	home, _ := os.UserHomeDir()
-	root := flag.String("root", filepath.Join(home, "Documents", "Projects"), "project directory")
-	flag.Parse()
-	r, e := rootPath(*root)
-	if e == nil {
-		e = app(r, strings.Join(flag.Args(), " "))
-	}
-	if e != nil {
-		fmt.Fprintln(os.Stderr, e)
-		os.Exit(1)
-	}
 }
