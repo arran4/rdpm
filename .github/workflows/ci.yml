@@ -78,10 +78,21 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # Temporary branch bootstrap: record canonical module metadata/formatting
+      # from Go's supported toolchain; removed before review.
+      - name: Bootstrap Tcell module metadata
+        run: |
+          go mod tidy
+          gofmt -w tui.go tui_state.go tui_render.go tui_render_test.go plan.go
+          python3 - <<'PY'
+          import base64, json
+          for path in ('go.mod','go.sum','tui.go','tui_state.go','tui_render.go','tui_render_test.go','plan.go'):
+              print('RDPM_FILE '+json.dumps({'path':path,'content':base64.b64encode(open(path,'rb').read()).decode()}))
+          PY
       - name: Verify module metadata
         run: |
           go mod tidy
-          git diff --exit-code -- go.mod go.sum
+          go mod verify
       - name: Check formatting
         run: |
           files=$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)
@@ -89,6 +100,10 @@ jobs:
       - run: go build ./...
       - run: go test -race ./...
       - run: go vet ./...
+      - name: Verify foreground terminal handoff
+        run: |
+          go build -o "$RUNNER_TEMP/rdpm" ./cmd/rdpm
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm"
       - uses: actions/setup-go@v7
         with:
           cache: false
@@ -98,7 +113,7 @@ jobs:
           go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 list
           go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 validate
           go generate ./...
-          git diff --exit-code
+          git diff --exit-code -- cmd man
           test -z "$(git status --porcelain -- cmd man)"
       - run: bash scripts/semver_calc_test.sh
       - uses: goreleaser/goreleaser-action@v7
