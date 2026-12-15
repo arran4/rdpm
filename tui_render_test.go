@@ -48,8 +48,8 @@ func TestResponsiveRendering(t *testing.T) {
 		want []string
 	}{
 		{"wide", 120, 32, []string{"PROJECTS (2)", "SELECTED PROJECT", "LAUNCH OPTIONS", "EXECUTION PREVIEW", "git fetch --all", "run-dev-podman.sh", "Ask me", "F2 Branch"}},
-		{"compact", 80, 24, []string{"PROJECTS (2)", "LAUNCH OPTIONS", "Ask me", "F2 Branch", "F8 Agent"}},
-		{"narrow", 40, 15, []string{"PROJECTS (2)", "go-subcommand", "F2 Branch"}},
+		{"compact", 80, 24, []string{"PROJECTS (2)", "LAUNCH OPTIONS", "Ask me", "F2 Branch", "F8 Agent", "run-dev-podman.sh"}},
+		{"narrow", 40, 15, []string{"PROJECTS (2)", "go-subcommand", "F2 Br", "F10 Run", "Esc Ctrl-C"}},
 		{"tiny", 20, 8, []string{"RDPM"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

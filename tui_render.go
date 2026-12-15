@@ -113,7 +113,11 @@ func renderUI(screen tcell.Screen, v uiView) {
 	search := c.panel(rect{0, 1, w, 3}, "Search", v.focus == 0)
 	c.row(search, 0, " "+v.query+"▏", c.p.normal)
 	footer := 3
-	if h < 20 {
+	if w < 65 {
+		if v.message != "" && h >= 16 {
+			footer = 4
+		}
+	} else if h < 20 {
 		footer = 2
 	}
 	// The bottom rows remain reserved even when lists or modals overflow.
@@ -149,11 +153,11 @@ func (c canvas) projects(r rect, v uiView) {
 				style = c.p.focused
 			}
 		}
-		c.row(inner, i-first, mark+p.Name, style)
 		nameWidth := max(12, inner.w*45/100)
 		if inner.w-nameWidth >= 10 {
-			// Clip the project column before drawing its independently aligned status.
-			c.fill(rect{inner.x + nameWidth, inner.y + i - first, inner.w - nameWidth, 1}, style)
+			// Draw each column within its own cells, including wide runes.
+			c.fill(rect{inner.x, inner.y + i - first, inner.w, 1}, style)
+			c.text(inner.x, inner.y+i-first, nameWidth-1, mark+p.Name, style)
 			statusStyle := style
 			if i != v.index {
 				statusStyle = c.p.dim
@@ -163,6 +167,8 @@ func (c canvas) projects(r rect, v uiView) {
 				}
 			}
 			c.text(inner.x+nameWidth, inner.y+i-first, inner.w-nameWidth, displayStatus(v, p), statusStyle)
+		} else {
+			c.row(inner, i-first, mark+p.Name, style)
 		}
 	}
 }
@@ -214,7 +220,9 @@ func (c canvas) execution(r rect, v uiView) {
 		for i := 0; i < inner.h-1; i++ {
 			c.row(inner, i, " "+steps[i], c.p.dim)
 		}
-		c.row(inner, inner.h-1, " "+strings.Join(steps[inner.h-1:], " → "), c.p.dim)
+		// Keep the actual launcher visible rather than letting earlier Git
+		// operations consume the entire compact preview.
+		c.row(inner, inner.h-1, " … "+steps[len(steps)-1], c.p.dim)
 		return
 	}
 	for i, s := range steps {
@@ -245,7 +253,7 @@ func (c canvas) compact(r rect, v uiView) {
 		columns = 1
 	}
 	optionH := (optionCount+columns-1)/columns + 3
-	previewH := 3
+	previewH := min(6, max(3, len(preview(v))+2))
 	detailH := 3
 	// On small screens give the focused panel priority, but never conceal
 	// keyboard navigation or the currently selected option.
@@ -253,7 +261,10 @@ func (c canvas) compact(r rect, v uiView) {
 		detailH = 0
 	}
 	if r.h < optionH+previewH+4 {
-		previewH = 0
+		previewH = min(3, max(0, r.h-optionH-4))
+		if previewH < 3 {
+			previewH = 0
+		}
 	}
 	if r.h < optionH+4 {
 		if v.focus == 1 {
@@ -282,6 +293,18 @@ func (c canvas) compact(r rect, v uiView) {
 }
 
 func (c canvas) footer(y int, v uiView) {
+	if c.w < 65 {
+		c.text(0, y, c.w, "F2 Br F3 WT F4 Root F5 Ref", c.p.accent)
+		c.text(0, y+1, c.w, "F6 New F7 Clone F8 Agent F9 Fetch", c.p.normal)
+		c.text(0, y+2, c.w, "F10 Run Tab ↑↓ Space Esc Ctrl-C", c.p.normal)
+		if y+3 < c.h {
+			c.text(0, y+3, c.w, v.message, c.p.warning)
+		} else if v.message != "" {
+			c.fill(rect{6, 0, c.w - 6, 1}, c.p.normal)
+			c.text(6, 0, c.w-6, v.message, c.p.warning)
+		}
+		return
+	}
 	c.text(0, y, c.w, "F2 Branch  F3 Worktree  F4 Root  F5 Refresh  F6 Empty  F7 Clone", c.p.accent)
 	c.text(0, y+1, c.w, "F8 Agent  F9 Fetch  F10 Launch  ↑↓ Move  Tab Options  Esc Back", c.p.normal)
 	if y+2 < c.h {
