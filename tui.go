@@ -65,6 +65,7 @@ func erase(s string) string {
 	}
 	return s[:len(s)-n]
 }
+
 type result struct{ path, status string }
 type engineResult struct {
 	containers map[string]bool
