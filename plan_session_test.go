@@ -44,7 +44,7 @@ func TestCodexSessionDialogAndPreview(t *testing.T) {
 	v.input = id
 	s := simulated(t, 100, 30)
 	renderUI(s, v)
-	if got := screenText(s); !strings.Contains(got, "Codex session ID") || !strings.Contains(got, id) {
+	if got := screenText(s); !strings.Contains(got, "Codex session ID") || !strings.Contains(got, id) || !strings.Contains(got, "Paste or type the session UUID") {
 		t.Fatal(got)
 	}
 	v.options.Agent, v.options.SessionID = "Codex resume by ID", id

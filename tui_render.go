@@ -364,6 +364,9 @@ func (c canvas) modal(v uiView) {
 		}
 	} else {
 		c.row(inner, 0, " "+v.input+"▏", c.p.normal)
+		if v.modal == "Codex session ID" {
+			c.row(inner, 1, " Paste or type the session UUID", c.p.dim)
+		}
 	}
 	c.row(inner, inner.h-2, " "+v.message, c.p.warning)
 	c.row(inner, inner.h-1, " Enter Select / Confirm · Esc Cancel", c.p.accent)
