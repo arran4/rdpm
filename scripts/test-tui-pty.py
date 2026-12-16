@@ -46,10 +46,18 @@ if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
 fi
 """)
     launcher.chmod(0o755)
+    qdbus = tools / "qdbus6"
+    qdbus.write_text("#!/bin/sh\nprintf '%s\\n' '%w : %n'\n")
+    qdbus.chmod(0o755)
     pid, fd = pty.fork()
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 120, 0, 0))
         os.environ["TERM"] = "xterm-256color"
+        os.environ["KONSOLE_VERSION"] = "260800"
+        os.environ["KONSOLE_DBUS_SERVICE"] = ":1.123"
+        os.environ["KONSOLE_DBUS_SESSION"] = "/Sessions/1"
+        os.environ.pop("TMUX", None)
+        os.environ.pop("STY", None)
         os.environ["RDPM_TEST_RESUME_ID"] = "1" if resume_id else "0"
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
         os.environ["RDPM_INITIAL_TTY"] = subprocess.check_output(["stty", "-g"], text=True).strip()
@@ -75,6 +83,7 @@ fi
                 output.extend(data)
 
     try:
+        wait_for("\x1b]30;RDPM — Projects\x07".encode())
         wait_for(b"sample")
         os.write(fd, b"\r")
         wait_for(b"Choose agent to launch")
@@ -94,9 +103,14 @@ fi
         else:
             os.write(fd, b"\r")
         wait_for(b"RDPM_HANDOFF")
+        agent = "Codex" if resume_id else "Shell"
+        for osc in (0, 30):
+            title = f"\x1b]{osc};sample — {agent}\x07".encode()
+            assert title in output[:output.index(b"RDPM_HANDOFF")], title
         os.write(fd, b"hello\n")
         wait_for(b"RDPM_RETURN_OK")
         wait_for(b"Press Enter to return to RDPM")
+        assert "\x1b]30;sample — Finished\x07".encode() in output
         if resume_id:
             assert b"To resume: codex resume " + mock_id.encode() in output
         # A copyable final message must remain on the normal screen until
@@ -108,7 +122,9 @@ fi
         assert b"\x1b[?1049h" not in output[after_child:]
         os.write(fd, b"\n")
         wait_for(b"Session finished")
+        assert "\x1b]30;RDPM — Projects\x07".encode() in output[after_child:]
         os.write(fd, b"\x03")
+        wait_for(b"\x1b]30;%w : %n\x07\x1b[23;0t")
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             result, status = os.waitpid(pid, os.WNOHANG)

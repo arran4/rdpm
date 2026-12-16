@@ -116,13 +116,13 @@ func TestLaunchFailureStops(t *testing.T) {
 		}
 	}
 	o := Options{Fetch: true, Engine: "podman", Agent: "Shell"}
-	if e := execute(Project{Path: r, Kind: "git"}, Branch{}, o); e == nil {
+	if e := execute(Project{Path: r, Kind: "git"}, Branch{}, o, nil); e == nil {
 		t.Fatal("expected failure")
 	}
 	if _, e := os.Stat(marker); !os.IsNotExist(e) {
 		t.Fatal("launcher called after failed fetch")
 	}
-	if e := execute(Project{Path: r, Kind: "directory"}, Branch{}, o); e != nil {
+	if e := execute(Project{Path: r, Kind: "directory"}, Branch{}, o, nil); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := os.Stat(marker); e != nil {
@@ -156,7 +156,7 @@ func TestDivergentPullDoesNotLaunch(t *testing.T) {
 	}
 	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Shell"}
 	p := Project{a, "a", "git"}
-	if e := execute(p, Branch{}, o); e == nil {
+	if e := execute(p, Branch{}, o, nil); e == nil {
 		t.Fatal("divergent pull should fail")
 	}
 	if _, e := os.Stat(marker); !os.IsNotExist(e) {

@@ -97,13 +97,16 @@ func app(root, query string) error {
 	if err := screen.Init(); err != nil {
 		return fmt.Errorf("initialize terminal: %w", err)
 	}
+	titles, restoreTitle := openTerminalTitle()
+	defer restoreTitle()
 	defer screen.Fini()
-	return runUI(screen, root, query)
+	titles.set(selectorTitle)
+	return runUI(screen, root, query, titles.set)
 }
 
 // Only the foreground loop reads terminal input or updates UI state.
 // Interrupt events wake it to consume completed background status scans.
-func runUI(screen tcell.Screen, root, query string) error {
+func runUI(screen tcell.Screen, root, query string, setTitle func(string)) error {
 	var e, terminalErr error
 	foreground := func(fn func() error) error {
 		if err := screen.Suspend(); err != nil {
@@ -119,16 +122,26 @@ func runUI(screen tcell.Screen, root, query string) error {
 	}
 	// The child owns its streams while running. Pause only after it exits,
 	// while the normal terminal is still visible, to preserve resume hints.
-	foregroundSession := func(fn func() error) error {
-		return foreground(func() error {
-			err := fn()
+	foregroundSession := func(p Project, b Branch, o Options) error {
+		err := foreground(func() error {
+			branch := ""
+			setTitle(projectTitle(p, branch, agentTitle(o.Agent)))
+			err := execute(p, b, o, func() {
+				branch = activeTitleBranch(p)
+				setTitle(projectTitle(p, branch, agentTitle(o.Agent)))
+			})
+			state := "Finished"
 			if err != nil {
+				state = "Failed"
 				fmt.Fprintln(os.Stderr, err)
 			}
+			setTitle(projectTitle(p, branch, state))
 			fmt.Fprint(os.Stdout, "\nPress Enter to return to RDPM (copy any resume ID first): ")
 			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 			return err
 		})
+		setTitle(selectorTitle)
+		return err
 	}
 	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -195,7 +208,7 @@ func runUI(screen tcell.Screen, root, query string) error {
 		}
 		askLaunch = false
 		if o.Agent != "Ask me" {
-			e = foregroundSession(func() error { return execute(p, branch, o) })
+			e = foregroundSession(p, branch, o)
 			if e != nil {
 				message = e.Error()
 			} else {
@@ -523,7 +536,7 @@ func runUI(screen tcell.Screen, root, query string) error {
 				mi = 1
 				askLaunch = true
 			} else {
-				e = foregroundSession(func() error { return execute(p, branch, o) })
+				e = foregroundSession(p, branch, o)
 				if e != nil {
 					message = e.Error()
 				} else {
