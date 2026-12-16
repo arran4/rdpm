@@ -207,12 +207,7 @@ func app(root, query string) error {
 			}
 		}
 	drained:
-		var list []Project
-		for _, v := range ps {
-			if matches(v.Name+" "+v.Path, query) {
-				list = append(list, v)
-			}
-		}
+		list := filterProjects(ps, query)
 		if idx >= len(list) {
 			idx = len(list) - 1
 		}
