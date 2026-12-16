@@ -134,7 +134,7 @@ func runUI(screen tcell.Screen, root, query string) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
-	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me"}
+	o := defaultOptions()
 	var ps []Project
 	var statuses map[string]string
 	var jobs chan result
@@ -473,6 +473,8 @@ func runUI(screen tcell.Screen, root, query string) error {
 				o.Persist = !o.Persist
 			case 5:
 				o.GPU = !o.GPU
+			case 6:
+				o.CodexYOLO = !o.CodexYOLO
 			}
 		case "F10", "\r", "\n":
 			if p.Path == "" {

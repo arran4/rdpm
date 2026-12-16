@@ -191,8 +191,16 @@ func (c canvas) options(r rect, v uiView, columns int) {
 	inner := c.panel(r, "LAUNCH OPTIONS · Tab / Space", v.focus == 1)
 	labels := optionLabels(v.options)
 	rows := (len(labels) + columns - 1) / columns
-	for i, label := range labels {
-		col, row := i/rows, i%rows
+	first := 0
+	// Scroll focused options in a short panel instead of hiding a toggle.
+	if rows > inner.h && v.focus == 1 {
+		columns = 1
+		rows = len(labels)
+		first = max(0, v.option-inner.h+1)
+	}
+	for i := first; i < len(labels); i++ {
+		label := labels[i]
+		col, row := (i-first)/rows, (i-first)%rows
 		width := inner.w / columns
 		x := inner.x + col*width
 		if row >= inner.h {
@@ -238,9 +246,9 @@ func (c canvas) wide(r rect, v uiView) {
 	right := rect{r.x + left, r.y, r.w - left, mainH}
 	detailH := min(7, max(3, right.h-5))
 	columns := 1
-	if right.h-detailH < 9 {
+	if right.h-detailH < optionCount+3 {
 		columns = 2
-		detailH = max(3, right.h-5)
+		detailH = max(3, right.h-7)
 	}
 	c.details(rect{right.x, right.y, right.w, detailH}, v)
 	c.options(rect{right.x, right.y + detailH, right.w, right.h - detailH}, v, columns)
@@ -269,9 +277,6 @@ func (c canvas) compact(r rect, v uiView) {
 	if r.h < optionH+4 {
 		if v.focus == 1 {
 			c.options(r, v, columns)
-			if v.option >= r.h-2 && columns == 1 {
-				c.row(rect{r.x + 1, r.y + 1, r.w - 2, max(0, r.h-2)}, 0, " "+optionLabels(v.options)[v.option], c.p.focused)
-			}
 		} else {
 			c.projects(r, v)
 		}
