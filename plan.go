@@ -8,9 +8,8 @@ import (
 )
 
 type Options struct {
-	Fetch, Pull, Persist, GPU bool
-	YOLO                      bool
-	Engine, Agent             string
+	Fetch, Pull, Persist, GPU, YOLO bool
+	Engine, Agent                   string
 }
 type Step struct {
 	Bin  string
