@@ -474,7 +474,7 @@ func runUI(screen tcell.Screen, root, query string) error {
 			case 5:
 				o.GPU = !o.GPU
 			case 6:
-				o.CodexYOLO = !o.CodexYOLO
+				o.YOLO = !o.YOLO
 			}
 		case "F10", "\r", "\n":
 			if p.Path == "" {

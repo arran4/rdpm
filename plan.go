@@ -8,9 +8,8 @@ import (
 )
 
 type Options struct {
-	Fetch, Pull, Persist, GPU bool
-	CodexYOLO                 bool
-	Engine, Agent             string
+	Fetch, Pull, Persist, GPU, YOLO bool
+	Engine, Agent                   string
 }
 type Step struct {
 	Bin  string
@@ -20,7 +19,7 @@ type Step struct {
 var agents = []string{"Ask me", "Shell", "Codex", "Codex resume", "Codex latest", "Antigravity", "Antigravity continue", "OpenCode server"}
 
 func defaultOptions() Options {
-	return Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me", CodexYOLO: true}
+	return Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me", YOLO: true}
 }
 
 func command(o Options) (Step, error) {
@@ -38,10 +37,8 @@ func command(o Options) (Step, error) {
 	case "Shell":
 	case "Codex", "Codex resume", "Codex latest":
 		s.Args = append(s.Args, "--", "codex")
-		if o.CodexYOLO {
+		if o.YOLO {
 			s.Args = append(s.Args, "--dangerously-bypass-approvals-and-sandbox")
-		} else {
-			s.Args = append(s.Args, "--sandbox", "workspace-write", "--ask-for-approval", "on-request")
 		}
 		if o.Agent != "Codex" {
 			s.Args = append(s.Args, "resume")
@@ -49,10 +46,14 @@ func command(o Options) (Step, error) {
 		if o.Agent == "Codex latest" {
 			s.Args = append(s.Args, "--last")
 		}
-	case "Antigravity":
+	case "Antigravity", "Antigravity continue":
 		s.Args = append(s.Args, "--", "agy")
-	case "Antigravity continue":
-		s.Args = append(s.Args, "--", "agy", "--continue")
+		if o.YOLO {
+			s.Args = append(s.Args, "--dangerously-skip-permissions")
+		}
+		if o.Agent == "Antigravity continue" {
+			s.Args = append(s.Args, "--continue")
+		}
 	case "OpenCode server":
 		s.Args = append(s.Args, "--opencode", "--local")
 	default:
@@ -60,6 +61,15 @@ func command(o Options) (Step, error) {
 	}
 	return s, nil
 }
+
+// yoloNote identifies selections for which RDPM cannot apply an override.
+func yoloNote(o Options) string {
+	if o.YOLO && o.Agent == "OpenCode server" {
+		return "YOLO not applied: OpenCode server uses native permissions"
+	}
+	return ""
+}
+
 func gitSteps(p Project, b Branch, o Options) []Step {
 	if p.Kind != "git" && p.Kind != "worktree" {
 		return nil
@@ -115,6 +125,9 @@ func execute(p Project, b Branch, o Options) error {
 		} else {
 			fmt.Println("No available upstream; skipping pull.")
 		}
+	}
+	if note := yoloNote(o); note != "" {
+		fmt.Fprintln(os.Stderr, note)
 	}
 	return run(p.Path, s)
 }
