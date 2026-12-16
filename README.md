@@ -17,6 +17,8 @@ The terminal layout shows a highlighted searchable project list, selected projec
 
 Git defaults to fetch all and fast-forward-only pull when an upstream exists. Status compares against locally cached remote refs; fetch to refresh them. Failed Git operations stop launch. No automatic stash, reset, push or rebase. Non-Git directories including `go.work` roots launch without mutating child repositories; use F4 to browse children. Container and image status are best-effort local checks, not registry checks. Container defaults otherwise remain those of the launcher.
 
+Search ranks exact names first (case-insensitive), then complete word-separated names and uppercase acronyms (e.g. `GTI` for `git-tag-inc`), then prefixes, words, substrings and fuzzy subsequences. Directory-path matches rank below name matches. Multiple search terms must all match; clear the query to restore discovery order.
+
 ## Packages
 
 Linux amd64 and arm64 archives and native DEB, RPM and APK packages are planned for the GitHub releases. Pull Packager supplies Linux Homebrew, Arch, Nix and Gentoo recipes. Install Git and the dotfiles development launcher separately; RDPM needs access to your host container engine. No Windows, macOS or Flatpak support is claimed.
