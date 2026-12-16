@@ -3,70 +3,53 @@ package rdpm
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/gdamore/tcell/v2"
 )
 
-func tty(args ...string) (string, error) {
-	c := exec.Command("stty", args...)
-	c.Stdin = os.Stdin
-	b, e := c.Output()
-	return strings.TrimSpace(string(b)), e
-}
-func key() string {
-	var b [1]byte
-	n, e := os.Stdin.Read(b[:])
-	if n == 0 || e != nil {
-		return ""
-	}
-	if b[0] != 27 {
-		return string(b[:])
-	}
-	s := ""
-	for i := 0; i < 8; i++ {
-		n, _ = os.Stdin.Read(b[:])
-		if n == 0 {
-			break
+// eventKey keeps the existing navigation vocabulary while letting Tcell
+// decode terminal escape sequences and Unicode input.
+func eventKey(event *tcell.EventKey) string {
+	switch event.Key() {
+	case tcell.KeyRune:
+		if unicode.IsPrint(event.Rune()) {
+			return string(event.Rune())
 		}
-		s += string(b[:])
-		if strings.ContainsRune("ABCD~PQRSZ", rune(b[0])) {
-			break
-		}
-	}
-	switch s {
-	case "[A", "OA":
+	case tcell.KeyUp:
 		return "up"
-	case "[B", "OB":
+	case tcell.KeyDown:
 		return "down"
-	case "[Z":
+	case tcell.KeyEnter:
+		return "\r"
+	case tcell.KeyEscape:
+		return "esc"
+	case tcell.KeyTab:
+		return "\t"
+	case tcell.KeyBacktab:
 		return "backtab"
-	case "OQ", "[12~":
-		return "F2"
-	case "OR", "[13~":
-		return "F3"
-	case "OS", "[14~":
-		return "F4"
-	case "[15~":
-		return "F5"
-	case "[17~":
-		return "F6"
-	case "[18~":
-		return "F7"
-	case "[19~":
-		return "F8"
-	case "[20~":
-		return "F9"
-	case "[21~":
-		return "F10"
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		return "\x7f"
+	case tcell.KeyCtrlC:
+		return "\x03"
+	case tcell.KeyF2, tcell.KeyF3, tcell.KeyF4, tcell.KeyF5, tcell.KeyF6,
+		tcell.KeyF7, tcell.KeyF8, tcell.KeyF9, tcell.KeyF10:
+		return fmt.Sprintf("F%d", int(event.Key()-tcell.KeyF1)+1)
 	}
-	return "esc"
+	return ""
 }
+
+func printableKey(k string) bool {
+	r, n := utf8.DecodeRuneInString(k)
+	return n == len(k) && n > 0 && unicode.IsPrint(r)
+}
+
 func safe(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 32 || r == 127 || r >= 128 && r < 160 {
@@ -75,31 +58,12 @@ func safe(s string) string {
 		return r
 	}, s)
 }
-func cut(s string, n int) string {
-	r := []rune(safe(s))
-	if len(r) > n {
-		return string(r[:n-1]) + "…"
-	}
-	return string(r)
-}
 func erase(s string) string {
 	_, n := utf8.DecodeLastRuneInString(s)
 	if n == 0 {
 		return s
 	}
 	return s[:len(s)-n]
-}
-func size() (int, int) {
-	s, _ := tty("size")
-	f := strings.Fields(s)
-	if len(f) == 2 {
-		h, _ := strconv.Atoi(f[0])
-		w, _ := strconv.Atoi(f[1])
-		if h > 12 && w > 20 {
-			return h, w
-		}
-	}
-	return 24, 100
 }
 
 type result struct{ path, status string }
@@ -125,17 +89,48 @@ func scan(ps []Project) chan result {
 	return ch
 }
 func app(root, query string) error {
-	old, e := tty("-g")
-	if e != nil {
-		return fmt.Errorf("rdpm needs an interactive terminal: %w", e)
+	screen, err := tcell.NewScreen()
+	if err != nil {
+		return fmt.Errorf("open terminal: %w", err)
 	}
-	raw := func() {
-		_, _ = tty("-icanon", "-echo", "-isig", "-ixon", "min", "0", "time", "1")
-		fmt.Print("\033[?1049h\033[?25l")
+	if err := screen.Init(); err != nil {
+		return fmt.Errorf("initialize terminal: %w", err)
 	}
-	restore := func() { fmt.Print("\033[?25h\033[?1049l"); _, _ = tty(old) }
-	raw()
-	defer restore()
+	defer screen.Fini()
+	return runUI(screen, root, query)
+}
+
+// Only the foreground loop reads terminal input or updates UI state.
+// Interrupt events wake it to consume completed background status scans.
+func runUI(screen tcell.Screen, root, query string) error {
+	var e, terminalErr error
+	foreground := func(fn func() error) error {
+		if err := screen.Suspend(); err != nil {
+			return fmt.Errorf("suspend terminal: %w", err)
+		}
+		err := fn()
+		if resumeErr := screen.Resume(); resumeErr != nil {
+			terminalErr = fmt.Errorf("resume terminal: %w", resumeErr)
+			return terminalErr
+		}
+		screen.Sync()
+		return err
+	}
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				_ = screen.PostEvent(tcell.NewEventInterrupt(nil))
+			}
+		}
+	}()
+	defer func() { close(done); <-stopped }()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
@@ -180,10 +175,11 @@ func app(root, query string) error {
 	}
 	refresh()
 	var p Project
-	h, w := size()
-	lastSize := time.Now()
 	redraw := true
 	for {
+		if terminalErr != nil {
+			return terminalErr
+		}
 		dirty := false
 		select {
 		case <-signals:
@@ -226,110 +222,32 @@ func app(root, query string) error {
 		if chosen.Path != "" {
 			p = chosen
 		}
-		if time.Since(lastSize) > time.Second {
-			nh, nw := size()
-			if nh != h || nw != w {
-				redraw = true
-			}
-			h, w = nh, nw
-			lastSize = time.Now()
-		}
 		redraw = redraw || dirty
-		opts := []string{fmt.Sprintf("Fetch all: %t", o.Fetch), fmt.Sprintf("Pull ff-only: %t", o.Pull), "Engine: " + o.Engine, "Agent: " + o.Agent, fmt.Sprintf("Persistent container: %t", o.Persist), fmt.Sprintf("GPU: %t", o.GPU)}
-		var lines []string
-		lines = append(lines, "RDPM  "+root, "Search: "+query, "PROJECT  /  BRANCH · UPSTREAM · STATUS")
-		limit := h - 13
-		if limit < 1 {
-			limit = 1
-		}
-		start := idx - limit + 1
-		if start < 0 {
-			start = 0
-		}
-		for i := start; i < len(list) && i < start+limit; i++ {
-			v := list[i]
-			mark := "  "
-			if i == idx {
-				mark = "> "
-			}
-			s := statuses[v.Path]
-			if s == "" {
-				s = "checking…"
-			}
-			lines = append(lines, mark+v.Name+"  "+s)
-		}
-		if len(list) == 0 {
-			lines = append(lines, "  No matching projects")
-		}
-		lines = append(lines, "Selected: "+p.Path+"  "+branch.Label, "Engine: "+image+" · container "+containerLabel(containers, p), "Options (Tab, arrows, Space):")
-		for i := range opts {
-			if focus == 1 && i == opt {
-				opts[i] = "[" + opts[i] + "]"
-			}
-		}
-		lines = append(lines, strings.Join(opts[:3], "  "), strings.Join(opts[3:], "  "))
-		lines = append(lines, "F2 Branch  F3 Worktree  F4 Root  F5 Refresh", "F6 Empty  F7 Clone  F8 Agent  F9 Fetch  F10 Launch", "Enter Select/Launch · Esc Back/Quit · Ctrl-C Quit", message)
-		if modal != "" {
-			lines = []string{"RDPM — " + modal, "Esc Cancel · Enter Select"}
-			switch modal {
-			case "Branch":
-				lines = append(lines, "Search: "+input)
-				n := 0
-				first := mi - (h - 5) + 1
-				if first < 0 {
-					first = 0
-				}
-				for _, b := range bs {
-					if matches(b.Label, input) {
-						if n >= first && n < first+h-5 {
-							mark := "  "
-							if n == mi {
-								mark = "> "
-							}
-							lines = append(lines, mark+b.Label)
-						}
-						n++
-					}
-				}
-			case "Worktree":
-				first := mi - (h - 4) + 1
-				if first < 0 {
-					first = 0
-				}
-				for i, v := range ws {
-					if i < first || i >= first+h-4 {
-						continue
-					}
-					mark := "  "
-					if i == mi {
-						mark = "> "
-					}
-					lines = append(lines, mark+v.Path)
-				}
-			case "Agent":
-				for i, a := range agents {
-					mark := "  "
-					if i == mi {
-						mark = "> "
-					}
-					lines = append(lines, mark+a)
-				}
-			default:
-				lines = append(lines, input)
-			}
-			lines = append(lines, message)
-		}
 		if redraw {
-			fmt.Print("\033[H\033[2J")
-			for i, l := range lines {
-				if i >= h-1 {
-					break
-				}
-				fmt.Println(cut(l, w-1))
-			}
+			renderUI(screen, uiView{
+				root: root, query: query, list: list, selected: p, statuses: statuses,
+				index: idx, focus: focus, option: opt, options: o, branch: branch,
+				image: image, container: containerLabel(containers, p), message: message,
+				modal: modal, input: input, modalIndex: mi, branches: bs, worktrees: ws,
+				askLaunch: askLaunch,
+			})
 			redraw = false
 		}
-		k := key()
+		event := screen.PollEvent()
+		if event == nil {
+			return nil
+		}
+		var k string
+		switch event := event.(type) {
+		case *tcell.EventResize:
+			screen.Sync()
+			redraw = true
+			continue
+		case *tcell.EventKey:
+			k = eventKey(event)
+		default:
+			continue
+		}
 		if k == "" {
 			continue
 		}
@@ -382,9 +300,7 @@ func app(root, query string) error {
 					if askLaunch {
 						askLaunch = false
 						if o.Agent != "Ask me" {
-							restore()
-							e = execute(p, branch, o)
-							raw()
+							e = foreground(func() error { return execute(p, branch, o) })
 							if e != nil {
 								message = e.Error()
 							} else {
@@ -398,7 +314,7 @@ func app(root, query string) error {
 					if k == "\x7f" || k == "\b" {
 						input = erase(input)
 						mi = 0
-					} else if len(k) == 1 && k[0] >= 32 {
+					} else if printableKey(k) {
 						input += k
 						mi = 0
 					}
@@ -435,9 +351,7 @@ func app(root, query string) error {
 						if modal == "Empty project" {
 							err = os.Mkdir(v, 0755)
 						} else {
-							restore()
-							err = run(root, Step{"git", []string{"clone", "--", cloneURL, v}})
-							raw()
+							err = foreground(func() error { return run(root, Step{"git", []string{"clone", "--", cloneURL, v}}) })
 						}
 						if err != nil {
 							message = err.Error()
@@ -449,7 +363,7 @@ func app(root, query string) error {
 					modal = ""
 				} else if k == "\x7f" || k == "\b" {
 					input = erase(input)
-				} else if len(k) == 1 && k[0] >= 32 {
+				} else if printableKey(k) {
 					input += k
 				}
 			}
@@ -478,12 +392,12 @@ func app(root, query string) error {
 					idx = 0
 				}
 				if idx >= len(list) {
-					idx = len(list) - 1
+					idx = max(0, len(list)-1)
 				}
 				chosen = Project{}
 				branch = Branch{}
 			} else {
-				opt = (opt + d + len(opts)) % len(opts)
+				opt = (opt + d + optionCount) % optionCount
 			}
 		case "F2":
 			if p.Kind == "git" || p.Kind == "worktree" {
@@ -514,9 +428,7 @@ func app(root, query string) error {
 			refresh()
 		case "F9":
 			if p.Kind == "git" || p.Kind == "worktree" {
-				restore()
-				err := run(p.Path, Step{"git", []string{"fetch", "--all"}})
-				raw()
+				err := foreground(func() error { return run(p.Path, Step{"git", []string{"fetch", "--all"}}) })
 				if err != nil {
 					message = err.Error()
 				} else {
@@ -576,9 +488,7 @@ func app(root, query string) error {
 				mi = 1
 				askLaunch = true
 			} else {
-				restore()
-				e = execute(p, branch, o)
-				raw()
+				e = foreground(func() error { return execute(p, branch, o) })
 				if e != nil {
 					message = e.Error()
 				} else {
@@ -594,7 +504,7 @@ func app(root, query string) error {
 				branch = Branch{}
 			}
 		default:
-			if focus == 0 && len(k) == 1 && k[0] >= 32 {
+			if focus == 0 && printableKey(k) {
 				query += k
 				idx = 0
 				chosen = Project{}

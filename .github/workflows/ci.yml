@@ -89,6 +89,10 @@ jobs:
       - run: go build ./...
       - run: go test -race ./...
       - run: go vet ./...
+      - name: Verify foreground terminal handoff
+        run: |
+          go build -o "$RUNNER_TEMP/rdpm" ./cmd/rdpm
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm"
       - uses: actions/setup-go@v7
         with:
           cache: false

@@ -66,6 +66,10 @@ func gitSteps(p Project, b Branch, o Options) []Step {
 	}
 	return ss
 }
+func pullStep() Step {
+	return Step{"git", []string{"-c", "merge.autostash=false", "pull", "--ff-only", "--no-rebase", "--no-autostash"}}
+}
+
 func run(dir string, s Step) error {
 	fmt.Printf("\n$ %s %s\n", s.Bin, strings.Join(s.Args, " "))
 	c := exec.Command(s.Bin, s.Args...)
@@ -93,7 +97,7 @@ func execute(p Project, b Branch, o Options) error {
 	}
 	if p.Kind == "git" && o.Pull {
 		if _, e = output(p.Path, "git", "rev-parse", "--verify", "@{upstream}"); e == nil {
-			if e = run(p.Path, Step{"git", []string{"-c", "merge.autostash=false", "pull", "--ff-only", "--no-rebase", "--no-autostash"}}); e != nil {
+			if e = run(p.Path, pullStep()); e != nil {
 				return fmt.Errorf("pull failed: %w", e)
 			}
 		} else {
