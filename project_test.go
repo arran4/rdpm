@@ -89,7 +89,7 @@ func TestGitStatusAndBranches(t *testing.T) {
 func TestPlan(t *testing.T) {
 	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Codex resume"}
 	s, e := command(o)
-	if e != nil || !reflect.DeepEqual(s.Args, []string{"--", "codex", "resume"}) {
+	if e != nil || !reflect.DeepEqual(s.Args, []string{"--", "codex", "--sandbox", "workspace-write", "--ask-for-approval", "on-request", "resume"}) {
 		t.Fatal(s, e)
 	}
 	steps := gitSteps(Project{Kind: "git"}, Branch{Name: "origin/task", Remote: true}, o)

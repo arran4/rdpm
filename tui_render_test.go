@@ -38,7 +38,7 @@ func screenText(s tcell.SimulationScreen) string {
 func exampleView() uiView {
 	p := Project{"/src/go-subcommand", "go-subcommand", "git"}
 	return uiView{root: "/src", query: "go", list: []Project{p, {"/src/gogenmux", "gogenmux", "git"}}, selected: p,
-		statuses: map[string]string{p.Path: "main · origin/main +0 -2 · clean"}, options: Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me"}, image: "image cached", container: "not listed"}
+		statuses: map[string]string{p.Path: "main · origin/main +0 -2 · clean"}, options: defaultOptions(), image: "image cached", container: "not listed"}
 }
 
 func TestResponsiveRendering(t *testing.T) {
@@ -47,8 +47,8 @@ func TestResponsiveRendering(t *testing.T) {
 		w, h int
 		want []string
 	}{
-		{"wide", 120, 32, []string{"PROJECTS (2)", "SELECTED PROJECT", "LAUNCH OPTIONS", "EXECUTION PREVIEW", "git fetch --all", "run-dev-podman.sh", "Ask me", "F2 Branch"}},
-		{"compact", 80, 24, []string{"PROJECTS (2)", "LAUNCH OPTIONS", "Ask me", "F2 Branch", "F8 Agent", "run-dev-podman.sh"}},
+		{"wide", 120, 32, []string{"PROJECTS (2)", "SELECTED PROJECT", "LAUNCH OPTIONS", "EXECUTION PREVIEW", "git fetch --all", "run-dev-podman.sh", "Ask me", "[x] Codex YOLO", "F2 Branch"}},
+		{"compact", 80, 24, []string{"PROJECTS (2)", "LAUNCH OPTIONS", "Ask me", "[x] Codex YOLO", "F2 Branch", "F8 Agent", "run-dev-podman.sh"}},
 		{"narrow", 40, 15, []string{"PROJECTS (2)", "go-subcommand", "F2 Br", "F10 Run", "Esc Ctrl-C"}},
 		{"tiny", 20, 8, []string{"RDPM"}},
 	} {
@@ -113,7 +113,7 @@ func TestPreviewUsesLaunchPlan(t *testing.T) {
 	v.options.GPU = true
 	v.branch = Branch{Name: "feature", Label: "feature"}
 	got := strings.Join(preview(v), "\n")
-	for _, want := range []string{"git fetch --all", "git switch --no-guess -- feature", "pull --ff-only --no-rebase --no-autostash (if upstream exists)", "run-dev-podman.sh --gpu -- codex resume"} {
+	for _, want := range []string{"git fetch --all", "git switch --no-guess -- feature", "pull --ff-only --no-rebase --no-autostash (if upstream exists)", "run-dev-podman.sh --gpu -- codex --dangerously-bypass-approvals-and-sandbox resume"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %s", want, got)
 		}
@@ -125,5 +125,22 @@ func TestPreviewUsesLaunchPlan(t *testing.T) {
 	v.selected.Kind = "worktree"
 	if got := strings.Join(preview(v), "\n"); !strings.Contains(got, "not supported") {
 		t.Fatalf("worktree preview: %s", got)
+	}
+}
+
+func TestCodexYOLOVisibleWhenFocused(t *testing.T) {
+	for _, size := range [][2]int{{120, 32}, {94, 25}, {80, 24}, {40, 15}, {48, 12}} {
+		s := simulated(t, size[0], size[1])
+		v := exampleView()
+		v.focus, v.option = 1, optionCount-1
+		renderUI(s, v)
+		if got := screenText(s); !strings.Contains(got, "[x] Codex YOLO") {
+			t.Fatalf("YOLO hidden at %v:\n%s", size, got)
+		}
+		v.options.CodexYOLO = false
+		renderUI(s, v)
+		if got := screenText(s); !strings.Contains(got, "[ ] Codex YOLO") {
+			t.Fatalf("YOLO off hidden at %v:\n%s", size, got)
+		}
 	}
 }

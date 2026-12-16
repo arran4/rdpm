@@ -9,6 +9,7 @@ import (
 
 type Options struct {
 	Fetch, Pull, Persist, GPU bool
+	CodexYOLO                 bool
 	Engine, Agent             string
 }
 type Step struct {
@@ -17,6 +18,10 @@ type Step struct {
 }
 
 var agents = []string{"Ask me", "Shell", "Codex", "Codex resume", "Codex latest", "Antigravity", "Antigravity continue", "OpenCode server"}
+
+func defaultOptions() Options {
+	return Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me", CodexYOLO: true}
+}
 
 func command(o Options) (Step, error) {
 	if o.Engine != "podman" && o.Engine != "docker" {
@@ -31,12 +36,19 @@ func command(o Options) (Step, error) {
 	}
 	switch o.Agent {
 	case "Shell":
-	case "Codex":
+	case "Codex", "Codex resume", "Codex latest":
 		s.Args = append(s.Args, "--", "codex")
-	case "Codex resume":
-		s.Args = append(s.Args, "--", "codex", "resume")
-	case "Codex latest":
-		s.Args = append(s.Args, "--", "codex", "resume", "--last")
+		if o.CodexYOLO {
+			s.Args = append(s.Args, "--dangerously-bypass-approvals-and-sandbox")
+		} else {
+			s.Args = append(s.Args, "--sandbox", "workspace-write", "--ask-for-approval", "on-request")
+		}
+		if o.Agent != "Codex" {
+			s.Args = append(s.Args, "resume")
+		}
+		if o.Agent == "Codex latest" {
+			s.Args = append(s.Args, "--last")
+		}
 	case "Antigravity":
 		s.Args = append(s.Args, "--", "agy")
 	case "Antigravity continue":
