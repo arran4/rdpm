@@ -47,6 +47,16 @@ func TestCodexSessionDialogAndPreview(t *testing.T) {
 	if got := screenText(s); !strings.Contains(got, "Codex session ID") || !strings.Contains(got, id) || !strings.Contains(got, "Paste or type the session UUID") {
 		t.Fatal(got)
 	}
+	v.input = "--last"
+	_, err := sessionID(v.input)
+	if err == nil {
+		t.Fatal("invalid ID accepted")
+	}
+	v.message = err.Error()
+	renderUI(s, v)
+	if got := screenText(s); !strings.Contains(got, "enter a valid Codex session UUID") {
+		t.Fatal(got)
+	}
 	v.options.Agent, v.options.SessionID = "Codex resume by ID", id
 	if got := strings.Join(preview(v), "\n"); !strings.Contains(got, "resume "+id) {
 		t.Fatal(got)

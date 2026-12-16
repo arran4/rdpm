@@ -82,7 +82,11 @@ printf 'RDPM_RETURN_OK\\n'
             os.write(fd, b"\r")
             wait_for(b"Codex session ID")
             os.write(fd, b"--last\r")
-            wait_for(b"enter a valid Codex session UUID")
+            # Tcell may position each word independently, omitting unchanged
+            # spaces. Match the distinctive warning word in fresh output;
+            # the simulated-screen test checks the complete warning.
+            wait_for(b"valid")
+            assert b"RDPM_HANDOFF" not in output, "invalid ID launched a session"
             os.write(fd, b"\x7f" * 6 + mock_id.encode() + b"\r")
         else:
             os.write(fd, b"\r")
