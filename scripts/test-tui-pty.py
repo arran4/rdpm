@@ -41,6 +41,9 @@ printf '\\nRDPM_HANDOFF\\n'
 IFS= read -r line
 test "$line" = hello
 printf 'RDPM_RETURN_OK\\n'
+if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
+    printf 'To resume: codex resume 00000000-0000-4000-8000-000000000001\\n'
+fi
 """)
     launcher.chmod(0o755)
     pid, fd = pty.fork()
@@ -93,6 +96,17 @@ printf 'RDPM_RETURN_OK\\n'
         wait_for(b"RDPM_HANDOFF")
         os.write(fd, b"hello\n")
         wait_for(b"RDPM_RETURN_OK")
+        wait_for(b"Press Enter to return to RDPM")
+        if resume_id:
+            assert b"To resume: codex resume " + mock_id.encode() in output
+        # A copyable final message must remain on the normal screen until
+        # the user explicitly requests the selector again.
+        after_child = output.rindex(b"RDPM_RETURN_OK")
+        if select.select([fd], [], [], 0.3)[0]:
+            output.extend(os.read(fd, 65536))
+        assert b"Session finished" not in output[after_child:]
+        assert b"\x1b[?1049h" not in output[after_child:]
+        os.write(fd, b"\n")
         wait_for(b"Session finished")
         os.write(fd, b"\x03")
         deadline = time.monotonic() + 10

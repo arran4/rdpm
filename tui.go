@@ -1,6 +1,7 @@
 package rdpm
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"os/signal"
@@ -116,6 +117,19 @@ func runUI(screen tcell.Screen, root, query string) error {
 		screen.Sync()
 		return err
 	}
+	// The child owns its streams while running. Pause only after it exits,
+	// while the normal terminal is still visible, to preserve resume hints.
+	foregroundSession := func(fn func() error) error {
+		return foreground(func() error {
+			err := fn()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			fmt.Fprint(os.Stdout, "\nPress Enter to return to RDPM (copy any resume ID first): ")
+			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+			return err
+		})
+	}
 	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -181,7 +195,7 @@ func runUI(screen tcell.Screen, root, query string) error {
 		}
 		askLaunch = false
 		if o.Agent != "Ask me" {
-			e = foreground(func() error { return execute(p, branch, o) })
+			e = foregroundSession(func() error { return execute(p, branch, o) })
 			if e != nil {
 				message = e.Error()
 			} else {
@@ -509,7 +523,7 @@ func runUI(screen tcell.Screen, root, query string) error {
 				mi = 1
 				askLaunch = true
 			} else {
-				e = foreground(func() error { return execute(p, branch, o) })
+				e = foregroundSession(func() error { return execute(p, branch, o) })
 				if e != nil {
 					message = e.Error()
 				} else {
