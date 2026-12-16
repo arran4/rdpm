@@ -61,6 +61,7 @@ func command(o Options) (Step, error) {
 	}
 	return s, nil
 }
+
 // yoloNote identifies selections for which RDPM cannot apply an override.
 func yoloNote(o Options) string {
 	if o.YOLO && o.Agent == "OpenCode server" {
