@@ -10,13 +10,14 @@ import (
 type Options struct {
 	Fetch, Pull, Persist, GPU, YOLO bool
 	Engine, Agent                   string
+	SessionID                       string
 }
 type Step struct {
 	Bin  string
 	Args []string
 }
 
-var agents = []string{"Ask me", "Shell", "Codex", "Codex resume", "Codex latest", "Antigravity", "Antigravity continue", "OpenCode server"}
+var agents = []string{"Ask me", "Shell", "Codex", "Codex resume", "Codex latest", "Codex resume by ID", "Antigravity", "Antigravity continue", "OpenCode server"}
 
 func defaultOptions() Options {
 	return Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me", YOLO: true}
@@ -35,7 +36,7 @@ func command(o Options) (Step, error) {
 	}
 	switch o.Agent {
 	case "Shell":
-	case "Codex", "Codex resume", "Codex latest":
+	case "Codex", "Codex resume", "Codex latest", "Codex resume by ID":
 		s.Args = append(s.Args, "--", "codex")
 		if o.YOLO {
 			s.Args = append(s.Args, "--dangerously-bypass-approvals-and-sandbox")
@@ -45,6 +46,13 @@ func command(o Options) (Step, error) {
 		}
 		if o.Agent == "Codex latest" {
 			s.Args = append(s.Args, "--last")
+		}
+		if o.Agent == "Codex resume by ID" {
+			id, err := sessionID(o.SessionID)
+			if err != nil {
+				return Step{}, err
+			}
+			s.Args = append(s.Args, id)
 		}
 	case "Antigravity", "Antigravity continue":
 		s.Args = append(s.Args, "--", "agy")
@@ -60,6 +68,26 @@ func command(o Options) (Step, error) {
 		return Step{}, fmt.Errorf("choose an agent")
 	}
 	return s, nil
+}
+
+// sessionID accepts UUID-shaped Codex session identifiers, not flags or commands.
+func sessionID(input string) (string, error) {
+	id := strings.TrimSpace(input)
+	if len(id) == 36 {
+		valid := true
+		for i, c := range id {
+			switch i {
+			case 8, 13, 18, 23:
+				valid = valid && c == '-'
+			default:
+				valid = valid && (c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F')
+			}
+		}
+		if valid {
+			return id, nil
+		}
+	}
+	return "", fmt.Errorf("enter a valid Codex session UUID")
 }
 
 // yoloNote identifies selections for which RDPM cannot apply an override.

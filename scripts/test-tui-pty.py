@@ -15,6 +15,8 @@ import termios
 import time
 
 binary = os.path.abspath(sys.argv[1])
+resume_id = "--resume-id" in sys.argv[2:]
+mock_id = "00000000-0000-4000-8000-000000000001"
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp) / "projects"
     (root / "sample").mkdir(parents=True)
@@ -25,6 +27,16 @@ with tempfile.TemporaryDirectory() as tmp:
 set -eu
 test -t 0
 test "$(stty -g)" = "$RDPM_INITIAL_TTY"
+if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
+    test "$#" = 5
+    test "$1" = --
+    test "$2" = codex
+    test "$3" = --dangerously-bypass-approvals-and-sandbox
+    test "$4" = resume
+    test "$5" = 00000000-0000-4000-8000-000000000001
+else
+    test "$#" = 0
+fi
 printf '\\nRDPM_HANDOFF\\n'
 IFS= read -r line
 test "$line" = hello
@@ -35,6 +47,7 @@ printf 'RDPM_RETURN_OK\\n'
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 120, 0, 0))
         os.environ["TERM"] = "xterm-256color"
+        os.environ["RDPM_TEST_RESUME_ID"] = "1" if resume_id else "0"
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
         os.environ["RDPM_INITIAL_TTY"] = subprocess.check_output(["stty", "-g"], text=True).strip()
         os.execv(binary, [binary, "--root", str(root), "sample"])
@@ -62,7 +75,21 @@ printf 'RDPM_RETURN_OK\\n'
         wait_for(b"sample")
         os.write(fd, b"\r")
         wait_for(b"Choose agent to launch")
-        os.write(fd, b"\r")
+        if resume_id:
+            for _ in range(4):
+                os.write(fd, b"\x1b[B")
+                time.sleep(0.05)
+            os.write(fd, b"\r")
+            wait_for(b"Codex session ID")
+            os.write(fd, b"--last\r")
+            # Tcell may position each word independently, omitting unchanged
+            # spaces. Match the distinctive warning word in fresh output;
+            # the simulated-screen test checks the complete warning.
+            wait_for(b"valid")
+            assert b"RDPM_HANDOFF" not in output, "invalid ID launched a session"
+            os.write(fd, b"\x7f" * 6 + mock_id.encode() + b"\r")
+        else:
+            os.write(fd, b"\r")
         wait_for(b"RDPM_HANDOFF")
         os.write(fd, b"hello\n")
         wait_for(b"RDPM_RETURN_OK")

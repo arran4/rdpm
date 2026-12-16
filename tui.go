@@ -175,6 +175,23 @@ func runUI(screen tcell.Screen, root, query string) error {
 	}
 	refresh()
 	var p Project
+	launchAsked := func() {
+		if !askLaunch {
+			return
+		}
+		askLaunch = false
+		if o.Agent != "Ask me" {
+			e = foreground(func() error { return execute(p, branch, o) })
+			if e != nil {
+				message = e.Error()
+			} else {
+				message = "Session finished"
+			}
+			o.Agent = "Ask me"
+			o.SessionID = ""
+			refresh()
+		}
+	}
 	redraw := true
 	for {
 		if terminalErr != nil {
@@ -289,22 +306,17 @@ func runUI(screen tcell.Screen, root, query string) error {
 						chosen = ws[mi]
 						branch = Branch{}
 					case "Agent":
+						if agents[mi] == "Codex resume by ID" {
+							modal = "Codex session ID"
+							input = o.SessionID
+							message = ""
+							continue
+						}
 						o.Agent = agents[mi]
+						o.SessionID = ""
 					}
 					modal = ""
-					if askLaunch {
-						askLaunch = false
-						if o.Agent != "Ask me" {
-							e = foreground(func() error { return execute(p, branch, o) })
-							if e != nil {
-								message = e.Error()
-							} else {
-								message = "Session finished"
-							}
-							o.Agent = "Ask me"
-							refresh()
-						}
-					}
+					launchAsked()
 				} else if modal == "Branch" {
 					if k == "\x7f" || k == "\b" {
 						input = erase(input)
@@ -317,6 +329,18 @@ func runUI(screen tcell.Screen, root, query string) error {
 			default:
 				if k == "\n" || k == "\r" {
 					switch modal {
+					case "Codex session ID":
+						id, err := sessionID(input)
+						if err != nil {
+							message = err.Error()
+							continue
+						}
+						o.Agent = "Codex resume by ID"
+						o.SessionID = id
+						modal = ""
+						message = ""
+						launchAsked()
+						continue
 					case "Root":
 						v, err := rootPath(input)
 						if err == nil {
