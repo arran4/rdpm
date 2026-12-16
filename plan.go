@@ -129,7 +129,7 @@ func run(dir string, s Step) error {
 	c.Stderr = os.Stderr
 	return c.Run()
 }
-func execute(p Project, b Branch, o Options) error {
+func execute(p Project, b Branch, o Options, onReady func()) error {
 	if p.Kind == "worktree" {
 		return fmt.Errorf("linked worktree container mounts are not supported yet; choose the main checkout")
 	}
@@ -156,6 +156,9 @@ func execute(p Project, b Branch, o Options) error {
 	}
 	if note := yoloNote(o); note != "" {
 		fmt.Fprintln(os.Stderr, note)
+	}
+	if onReady != nil {
+		onReady()
 	}
 	return run(p.Path, s)
 }
