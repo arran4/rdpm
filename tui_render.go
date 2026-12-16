@@ -338,7 +338,7 @@ func (c canvas) modal(v uiView) {
 	r := rect{(c.w - width) / 2, (c.h - height) / 2, width, height}
 	c.fill(r, c.p.normal)
 	title := v.modal
-	if v.askLaunch {
+	if v.askLaunch && v.modal == "Agent" {
 		title = "Choose agent to launch"
 	}
 	inner := c.panel(r, title, true)
