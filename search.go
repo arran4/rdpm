@@ -79,11 +79,19 @@ func scoreProject(p Project, query string) (searchScore, bool) {
 		return searchScore{class: matchExact}, true
 	}
 	words := nameWords(p.Name)
-	if len(words) > 0 && strings.EqualFold(strings.Join(words, " "), strings.Join(nameWords(query), " ")) {
+	normalizedName := strings.ToLower(strings.Join(words, " "))
+	queryWords := nameWords(query)
+	normalizedQuery := strings.ToLower(strings.Join(queryWords, " "))
+	if len(words) > 0 && normalizedName == normalizedQuery {
 		return searchScore{class: matchWords}, true
 	}
 	if len(words) > 1 && acronymQuery(query) && strings.EqualFold(initials(words), query) {
 		return searchScore{class: matchAcronym}, true
+	}
+	// An ordered, complete word prefix beats the same terms scattered
+	// across a name (e.g. "go subcommand" in go-subcommand-helper).
+	if len(queryWords) > 1 && strings.HasPrefix(normalizedName, normalizedQuery+" ") {
+		return searchScore{class: matchPrefix}, true
 	}
 	name := strings.ToLower(p.Name)
 	for i := range words {
@@ -93,9 +101,9 @@ func scoreProject(p Project, query string) (searchScore, bool) {
 	for _, term := range strings.Fields(strings.ToLower(query)) {
 		class, distance, ok := scoreTerm(name, words, term)
 		if !ok {
-			// Retain the former combined name/path AND matching as a
-			// fallback, including explicit directory searches.
-			return searchScore{class: matchPath}, matches(p.Name+" "+p.Path, query)
+			// A full path already includes the basename. Don't repeat
+			// it: duplicated names can manufacture false fuzzy matches.
+			return searchScore{class: matchPath}, matches(p.Path, query)
 		}
 		score.class = max(score.class, class)
 		score.total += class
