@@ -47,8 +47,8 @@ func TestResponsiveRendering(t *testing.T) {
 		w, h int
 		want []string
 	}{
-		{"wide", 120, 32, []string{"PROJECTS (2)", "SELECTED PROJECT", "LAUNCH OPTIONS", "EXECUTION PREVIEW", "git fetch --all", "run-dev-podman.sh", "Ask me", "[x] Codex YOLO", "F2 Branch"}},
-		{"compact", 80, 24, []string{"PROJECTS (2)", "LAUNCH OPTIONS", "Ask me", "[x] Codex YOLO", "F2 Branch", "F8 Agent", "run-dev-podman.sh"}},
+		{"wide", 120, 32, []string{"PROJECTS (2)", "SELECTED PROJECT", "LAUNCH OPTIONS", "EXECUTION PREVIEW", "git fetch --all", "run-dev-podman.sh", "Ask me", "[x] YOLO mode", "F2 Branch"}},
+		{"compact", 80, 24, []string{"PROJECTS (2)", "LAUNCH OPTIONS", "Ask me", "[x] YOLO mode", "F2 Branch", "F8 Agent", "run-dev-podman.sh"}},
 		{"narrow", 40, 15, []string{"PROJECTS (2)", "go-subcommand", "F2 Br", "F10 Run", "Esc Ctrl-C"}},
 		{"tiny", 20, 8, []string{"RDPM"}},
 	} {
@@ -128,19 +128,38 @@ func TestPreviewUsesLaunchPlan(t *testing.T) {
 	}
 }
 
-func TestCodexYOLOVisibleWhenFocused(t *testing.T) {
+func TestYOLOVisibleWhenFocused(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {94, 25}, {80, 24}, {40, 15}, {48, 12}} {
 		s := simulated(t, size[0], size[1])
 		v := exampleView()
 		v.focus, v.option = 1, optionCount-1
 		renderUI(s, v)
-		if got := screenText(s); !strings.Contains(got, "[x] Codex YOLO") {
+		if got := screenText(s); !strings.Contains(got, "[x] YOLO mode") {
 			t.Fatalf("YOLO hidden at %v:\n%s", size, got)
 		}
-		v.options.CodexYOLO = false
+		v.options.YOLO = false
 		renderUI(s, v)
-		if got := screenText(s); !strings.Contains(got, "[ ] Codex YOLO") {
+		if got := screenText(s); !strings.Contains(got, "[ ] YOLO mode") {
 			t.Fatalf("YOLO off hidden at %v:\n%s", size, got)
 		}
+	}
+}
+
+func TestOpenCodeYOLOWarning(t *testing.T) {
+	v := exampleView()
+	v.options.Agent = "OpenCode server"
+	v.modal = "Agent"
+	if got := strings.Join(modalItems(v), "\n"); !strings.Contains(got, "OpenCode server (YOLO unavailable)") {
+		t.Fatal(got)
+	}
+	if got := strings.Join(preview(v), "\n"); !strings.Contains(got, "YOLO not applied") {
+		t.Fatal(got)
+	}
+	v.options.YOLO = false
+	if got := strings.Join(modalItems(v), "\n"); strings.Contains(got, "YOLO unavailable") {
+		t.Fatal(got)
+	}
+	if got := strings.Join(preview(v), "\n"); strings.Contains(got, "YOLO not applied") {
+		t.Fatal(got)
 	}
 }

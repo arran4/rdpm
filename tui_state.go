@@ -39,7 +39,7 @@ func optionLabels(o Options) [optionCount]string {
 		"Agent: " + o.Agent,
 		check(o.Persist) + " Persistent container",
 		check(o.GPU) + " GPU",
-		check(o.CodexYOLO) + " Codex YOLO",
+		check(o.YOLO) + " YOLO mode",
 	}
 }
 
@@ -77,6 +77,9 @@ func preview(v uiView) []string {
 		if ask {
 			line += " [choose agent before launch]"
 		}
+		if note := yoloNote(o); note != "" {
+			line += " [" + note + "]"
+		}
 		result = append(result, line)
 	} else {
 		result = append(result, err.Error())
@@ -109,7 +112,15 @@ func modalItems(v uiView) []string {
 			items = append(items, p.Path)
 		}
 	case "Agent":
-		items = append(items, agents...)
+		for _, agent := range agents {
+			label := agent
+			o := v.options
+			o.Agent = agent
+			if yoloNote(o) != "" {
+				label += " (YOLO unavailable)"
+			}
+			items = append(items, label)
+		}
 	}
 	return items
 }
