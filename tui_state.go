@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const optionCount = 7
+const optionCount = 8
 
 // uiView is a read-only snapshot for rendering. Rendering does not execute
 // Git commands, discover files, change selection or launch a session.
@@ -40,6 +40,7 @@ func optionLabels(o Options) [optionCount]string {
 		check(o.Persist) + " Persistent container",
 		check(o.GPU) + " GPU",
 		check(o.YOLO) + " YOLO mode",
+		check(o.FailFastGit) + " Fail fast on Git errors",
 	}
 }
 

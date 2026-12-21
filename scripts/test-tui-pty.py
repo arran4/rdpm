@@ -16,10 +16,32 @@ import time
 
 binary = os.path.abspath(sys.argv[1])
 resume_id = "--resume-id" in sys.argv[2:]
+deleted_upstream = "--deleted-upstream" in sys.argv[2:]
+strict_cli = "--fail-fast-git" in sys.argv[2:]
+strict_tui = "--toggle-fail-fast" in sys.argv[2:]
+strict = strict_cli or strict_tui
+assert not strict or deleted_upstream
 mock_id = "00000000-0000-4000-8000-000000000001"
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp) / "projects"
-    (root / "sample").mkdir(parents=True)
+    sample = root / "sample"
+    sample.mkdir(parents=True)
+    if deleted_upstream:
+        remote = pathlib.Path(tmp) / "origin"
+        def git(directory, *args):
+            subprocess.run(["git", "-C", str(directory), *args], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        git(tmp, "init", "--bare", "-b", "main", str(remote))
+        git(sample, "init", "-b", "main")
+        git(sample, "config", "user.name", "Test")
+        git(sample, "config", "user.email", "test@example.invalid")
+        git(sample, "config", "fetch.prune", "false")
+        git(sample, "commit", "--allow-empty", "-m", "initial")
+        git(sample, "remote", "add", "origin", str(remote))
+        git(sample, "push", "-u", "origin", "main")
+        git(sample, "switch", "-c", "feature")
+        git(sample, "push", "-u", "origin", "feature")
+        git(remote, "update-ref", "-d", "refs/heads/feature")
     tools = pathlib.Path(tmp) / "bin"
     tools.mkdir()
     launcher = tools / "run-dev-podman.sh"
@@ -61,7 +83,10 @@ fi
         os.environ["RDPM_TEST_RESUME_ID"] = "1" if resume_id else "0"
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
         os.environ["RDPM_INITIAL_TTY"] = subprocess.check_output(["stty", "-g"], text=True).strip()
-        os.execv(binary, [binary, "--root", str(root), "sample"])
+        args = [binary, "--root", str(root)]
+        if strict_cli:
+            args.append("--fail-fast-git")
+        os.execv(binary, args + ["sample"])
     output = bytearray()
     reaped = False
 
@@ -85,6 +110,15 @@ fi
     try:
         wait_for("\x1b]30;RDPM — Projects\x07".encode())
         wait_for(b"sample")
+        if strict_tui:
+            # Tab to options, wrap from first to last, toggle strict mode.
+            os.write(fd, b"\t")
+            time.sleep(0.2)
+            os.write(fd, b"\x1b[A")
+            time.sleep(0.1)
+            os.write(fd, b" ")
+            time.sleep(0.1)
+            os.write(fd, b"\t")
         os.write(fd, b"\r")
         wait_for(b"Choose agent to launch")
         if resume_id:
@@ -102,15 +136,38 @@ fi
             os.write(fd, b"\x7f" * 6 + mock_id.encode() + b"\r")
         else:
             os.write(fd, b"\r")
+        if strict:
+            wait_for(b"pull failed:")
+            wait_for(b"Press Enter to return to RDPM")
+            assert b"RDPM_HANDOFF" not in output, "strict mode launched despite deleted upstream"
+            output.clear()
+            os.write(fd, b"\n")
+            wait_for("\x1b]30;RDPM — Projects\x07".encode())
+            os.write(fd, b"\x03")
+            wait_for(b"\x1b]30;%w : %n\x07\x1b[23;0t")
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                result, status = os.waitpid(pid, os.WNOHANG)
+                if result:
+                    reaped = True
+                    assert os.waitstatus_to_exitcode(status) == 0, status
+                    break
+                time.sleep(0.1)
+            assert reaped, "strict mode did not return to selector and exit"
+            print("Real PTY strict mode stopped launch on deleted upstream")
+            sys.exit(0)
         wait_for(b"RDPM_HANDOFF")
+        if deleted_upstream:
+            assert b"Warning: pull failed:" in output
         agent = "Codex" if resume_id else "Shell"
         for osc in (0, 30):
-            title = f"\x1b]{osc};sample — {agent}\x07".encode()
+            project = "sample [feature]" if deleted_upstream else "sample"
+            title = f"\x1b]{osc};{project} — {agent}\x07".encode()
             assert title in output[:output.index(b"RDPM_HANDOFF")], title
         os.write(fd, b"hello\n")
         wait_for(b"RDPM_RETURN_OK")
         wait_for(b"Press Enter to return to RDPM")
-        assert "\x1b]30;sample — Finished\x07".encode() in output
+        assert f"\x1b]30;{project} — Finished\x07".encode() in output
         if resume_id:
             assert b"To resume: codex resume " + mock_id.encode() in output
         # A copyable final message must remain on the normal screen until

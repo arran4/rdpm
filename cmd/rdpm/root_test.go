@@ -21,6 +21,7 @@ func TestRoot_Execute(t *testing.T) {
 	args := []string{}
 	args = append(args, "--root")
 	args = append(args, "test")
+	args = append(args, "--fail-fast-git")
 
 	err = cmd.Execute(args)
 	if err != nil {
@@ -32,6 +33,9 @@ func TestRoot_Execute(t *testing.T) {
 
 	if cmd.root != "test" {
 		t.Errorf("Expected root to be 'test', got '%v'", cmd.root)
+	}
+	if cmd.failFastGit != true {
+		t.Errorf("Expected failFastGit to be true, got '%v'", cmd.failFastGit)
 	}
 
 }

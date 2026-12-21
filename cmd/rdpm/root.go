@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -76,6 +77,7 @@ type RootCmd struct {
 	Stdout        io.Writer
 	Stderr        io.Writer
 	root          string
+	failFastGit   bool
 	query         []string
 	CommandAction func(c *RootCmd) error
 }
@@ -158,9 +160,11 @@ func NewRootWithOptions(name, version, commit, date string, opts RootOptions) (*
 
 	c.StringVar(&c.root, "root", "", "Project directory; defaults to $HOME/Documents/Projects")
 
+	c.BoolVar(&c.failFastGit, "fail-fast-git", false, "Stop launch on Git fetch or pull errors")
+
 	c.CommandAction = func(c *RootCmd) error {
 
-		err := rdpm.Run(c.root, c.query...)
+		err := rdpm.RunWithGitPolicy(c.root, c.failFastGit, c.query...)
 		if err != nil {
 			var exitCode *cmd.ErrExitCode
 			if errors.As(err, &exitCode) {
@@ -260,6 +264,17 @@ func (c *RootCmd) Execute(args []string) (err error) {
 					}
 				}
 				c.root = value
+
+			case "failFastGit", "fail-fast-git":
+				if hasValue {
+					b, err := strconv.ParseBool(value)
+					if err != nil {
+						return c.usageError(cmd.UsageInvalidValue, name, err, "invalid boolean value for flag %s: %s", name, value)
+					}
+					c.failFastGit = b
+				} else {
+					c.failFastGit = true
+				}
 			default:
 				return c.usageError(cmd.UsageUnknownFlag, name, nil, "unknown flag: --%s", name)
 			}

@@ -9,8 +9,9 @@ $HOME/Documents/Projects.
 
 
 Flags:
-    {{formatFlagRow 15 0 "--root string" "" "Project directory; defaults to $HOME/Documents/Projects"}}
-    {{formatFlagRow 15 0 "-h, --help" "" "Print this help message"}}
+    {{formatFlagRow 17 0 "--root string" "" "Project directory; defaults to $HOME/Documents/Projects"}}
+    {{formatFlagRow 17 0 "--fail-fast-git" "" "Stop launch on Git fetch or pull errors"}}
+    {{formatFlagRow 17 0 "-h, --help" "" "Print this help message"}}
 
 Positional Arguments:
     {{formatHelpRow 10 "[query...]" "Optional initial project search terms"}}

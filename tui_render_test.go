@@ -132,7 +132,7 @@ func TestYOLOVisibleWhenFocused(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {94, 25}, {80, 24}, {40, 15}, {48, 12}} {
 		s := simulated(t, size[0], size[1])
 		v := exampleView()
-		v.focus, v.option = 1, optionCount-1
+		v.focus, v.option = 1, 6
 		renderUI(s, v)
 		if got := screenText(s); !strings.Contains(got, "[x] YOLO mode") {
 			t.Fatalf("YOLO hidden at %v:\n%s", size, got)
@@ -161,5 +161,24 @@ func TestOpenCodeYOLOWarning(t *testing.T) {
 	}
 	if got := strings.Join(preview(v), "\n"); strings.Contains(got, "YOLO not applied") {
 		t.Fatal(got)
+	}
+}
+
+func TestFailFastGitVisibleWhenFocused(t *testing.T) {
+	for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 15}, {48, 12}} {
+		s := simulated(t, size[0], size[1])
+		v := exampleView()
+		v.focus, v.option = 1, optionCount-1
+		for _, strict := range []bool{false, true} {
+			v.options.FailFastGit = strict
+			renderUI(s, v)
+			want := "[ ] Fail fast on Git errors"
+			if strict {
+				want = "[x] Fail fast on Git errors"
+			}
+			if got := screenText(s); !strings.Contains(got, want) {
+				t.Fatalf("Git policy hidden at %v: %s", size, got)
+			}
+		}
 	}
 }

@@ -6,7 +6,12 @@ import (
 	"strings"
 )
 
-// Run is a subcommand `rdpm` -- Select and launch a development project.
+// Run launches the selector with best-effort Git synchronization.
+func Run(root string, query ...string) error {
+	return RunWithGitPolicy(root, false, query...)
+}
+
+// RunWithGitPolicy is a subcommand `rdpm` -- Select and launch a development project.
 // Type to filter local projects. Use arrows and Tab to navigate, F2 to select
 // a branch, and Enter to launch. The default project root is
 // $HOME/Documents/Projects.
@@ -14,8 +19,9 @@ import (
 // Flags:
 //
 //	root: --root Project directory; defaults to $HOME/Documents/Projects
+//	failFastGit: --fail-fast-git Stop launch on Git fetch or pull errors
 //	query: ... Optional initial project search terms
-func Run(root string, query ...string) error {
+func RunWithGitPolicy(root string, failFastGit bool, query ...string) error {
 	if root == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -27,5 +33,5 @@ func Run(root string, query ...string) error {
 	if err != nil {
 		return err
 	}
-	return app(path, strings.Join(query, " "))
+	return app(path, strings.Join(query, " "), failFastGit)
 }
