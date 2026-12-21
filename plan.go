@@ -9,6 +9,7 @@ import (
 
 type Options struct {
 	Fetch, Pull, Persist, GPU, YOLO bool
+	FailFastGit                     bool
 	Engine, Agent                   string
 	SessionID                       string
 }
@@ -129,6 +130,24 @@ func run(dir string, s Step) error {
 	c.Stderr = os.Stderr
 	return c.Run()
 }
+
+// gitSyncError handles optional startup synchronization, not explicit branch
+// selection. Cancellation remains fatal even in best-effort mode.
+func gitSyncError(operation string, err error, failFast bool) error {
+	if err == nil {
+		return nil
+	}
+	failure := fmt.Errorf("%s failed: %w", operation, err)
+	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == -1 {
+		return failure
+	}
+	if failFast {
+		return failure
+	}
+	fmt.Fprintf(os.Stderr, "Warning: %v; continuing launch.\n", failure)
+	return nil
+}
+
 func execute(p Project, b Branch, o Options, onReady func()) error {
 	if p.Kind == "worktree" {
 		return fmt.Errorf("linked worktree container mounts are not supported yet; choose the main checkout")
@@ -142,13 +161,19 @@ func execute(p Project, b Branch, o Options, onReady func()) error {
 	}
 	for _, g := range gitSteps(p, b, o) {
 		if e = run(p.Path, g); e != nil {
-			return fmt.Errorf("%s failed: %w", g.Args[0], e)
+			if g.Args[0] != "fetch" {
+				// Never launch on a different branch from the one requested.
+				return fmt.Errorf("%s failed: %w", g.Args[0], e)
+			}
+			if e = gitSyncError("fetch", e, o.FailFastGit); e != nil {
+				return e
+			}
 		}
 	}
 	if p.Kind == "git" && o.Pull {
 		if _, e = output(p.Path, "git", "rev-parse", "--verify", "@{upstream}"); e == nil {
-			if e = run(p.Path, pullStep()); e != nil {
-				return fmt.Errorf("pull failed: %w", e)
+			if e = gitSyncError("pull", run(p.Path, pullStep()), o.FailFastGit); e != nil {
+				return e
 			}
 		} else {
 			fmt.Println("No available upstream; skipping pull.")

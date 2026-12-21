@@ -115,12 +115,28 @@ func TestLaunchFailureStops(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	o := Options{Fetch: true, Engine: "podman", Agent: "Shell"}
+	o := Options{Fetch: true, Engine: "podman", Agent: "Shell", FailFastGit: true}
 	if e := execute(Project{Path: r, Kind: "git"}, Branch{}, o, nil); e == nil {
 		t.Fatal("expected failure")
 	}
 	if _, e := os.Stat(marker); !os.IsNotExist(e) {
 		t.Fatal("launcher called after failed fetch")
+	}
+	o.FailFastGit = false
+	if e := execute(Project{Path: r, Kind: "git"}, Branch{Name: "missing"}, o, nil); e == nil || !strings.Contains(e.Error(), "switch failed") {
+		t.Fatalf("branch switch must fail even in best-effort mode: %v", e)
+	}
+	if _, e := os.Stat(marker); !os.IsNotExist(e) {
+		t.Fatal("launcher called after failed switch")
+	}
+	if e := execute(Project{Path: r, Kind: "git"}, Branch{}, o, nil); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := os.Stat(marker); e != nil {
+		t.Fatal("best-effort fetch blocked launch:", e)
+	}
+	if e := os.Remove(marker); e != nil {
+		t.Fatal(e)
 	}
 	if e := execute(Project{Path: r, Kind: "directory"}, Branch{}, o, nil); e != nil {
 		t.Fatal(e)
@@ -130,7 +146,7 @@ func TestLaunchFailureStops(t *testing.T) {
 	}
 }
 
-func TestDivergentPullDoesNotLaunch(t *testing.T) {
+func TestDivergentPullLaunchPolicy(t *testing.T) {
 	r := t.TempDir()
 	origin := filepath.Join(r, "origin")
 	git(t, r, "init", "--bare", "-b", "main", origin)
@@ -154,7 +170,7 @@ func TestDivergentPullDoesNotLaunch(t *testing.T) {
 	if e := os.WriteFile(filepath.Join(bin, "run-dev-podman.sh"), []byte("#!/bin/sh\ntouch \"$MARKER\"\n"), 0755); e != nil {
 		t.Fatal(e)
 	}
-	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Shell"}
+	o := Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Shell", FailFastGit: true}
 	p := Project{a, "a", "git"}
 	if e := execute(p, Branch{}, o, nil); e == nil {
 		t.Fatal("divergent pull should fail")
@@ -162,7 +178,65 @@ func TestDivergentPullDoesNotLaunch(t *testing.T) {
 	if _, e := os.Stat(marker); !os.IsNotExist(e) {
 		t.Fatal("launched after divergent pull")
 	}
+	o.FailFastGit = false
+	if err := execute(p, Branch{}, o, nil); err != nil {
+		t.Fatalf("best-effort launch after divergent pull: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("launcher not called:", err)
+	}
 	if s := gitStatus(p); !strings.Contains(s, "+1 -1") {
-		t.Fatal(s)
+		t.Fatal("divergence should be preserved:", s)
+	}
+}
+
+// Git keeps the cached remote-tracking ref after a non-pruning fetch, even
+// when the configured remote branch has been deleted after a PR merge.
+func TestDeletedUpstreamLaunchPolicy(t *testing.T) {
+	root := t.TempDir()
+	remote := filepath.Join(root, "origin")
+	git(t, root, "init", "--bare", "-b", "main", remote)
+	checkout := filepath.Join(root, "checkout")
+	git(t, root, "clone", remote, checkout)
+	git(t, checkout, "config", "user.name", "test")
+	git(t, checkout, "config", "user.email", "test@example.invalid")
+	git(t, checkout, "config", "fetch.prune", "false")
+	git(t, checkout, "commit", "--allow-empty", "-m", "initial")
+	git(t, checkout, "push", "-u", "origin", "main")
+	git(t, checkout, "switch", "-c", "feature")
+	git(t, checkout, "push", "-u", "origin", "feature")
+	git(t, remote, "update-ref", "-d", "refs/heads/feature")
+	git(t, checkout, "rev-parse", "--verify", "@{upstream}")
+	bin := t.TempDir()
+	marker := filepath.Join(root, "launched")
+	if err := os.WriteFile(filepath.Join(bin, "run-dev-podman.sh"), []byte("#!/bin/sh\nprintf '%s\\n' \"$(git branch --show-current)\" > \"$MARKER\"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("MARKER", marker)
+	p := Project{Path: checkout, Name: "checkout", Kind: "git"}
+	o := defaultOptions()
+	o.Agent = "Shell"
+	if o.FailFastGit {
+		t.Fatal("fail-fast enabled by default")
+	}
+	if err := execute(p, Branch{}, o, nil); err != nil {
+		t.Fatalf("deleted upstream prevented launch: %v", err)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "feature\n" {
+		t.Fatalf("expected launch on existing local branch, got %q: %v", got, err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	o.FailFastGit = true
+	if err := execute(p, Branch{}, o, nil); err == nil || !strings.Contains(err.Error(), "pull failed") {
+		t.Fatalf("expected strict pull failure, got %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("strict mode launched after failed pull")
+	}
+	if got, err := output(checkout, "git", "branch", "--show-current"); err != nil || strings.TrimSpace(got) != "feature" {
+		t.Fatalf("local branch changed: %q, %v", got, err)
 	}
 }

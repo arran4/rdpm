@@ -4,7 +4,7 @@
 rdpm \- Select and launch a development project.
 .SH SYNOPSIS
 .B rdpm
-[root] [query]
+[root] [failFastGit] [query]
 .SH DESCRIPTION
 Select and launch a development project.
 
@@ -17,6 +17,10 @@ $HOME/Documents/Projects.
 .TP
 .BR \-root
 (string) Project directory; defaults to $HOME/Documents/Projects
+
+.TP
+.BR \-fail-fast-git
+(bool) Stop launch on Git fetch or pull errors
 
 .TP
 .BR \-query

@@ -89,7 +89,7 @@ func scan(ps []Project) chan result {
 	}
 	return ch
 }
-func app(root, query string) error {
+func app(root, query string, failFastGit bool) error {
 	screen, err := tcell.NewScreen()
 	if err != nil {
 		return fmt.Errorf("open terminal: %w", err)
@@ -101,12 +101,12 @@ func app(root, query string) error {
 	defer restoreTitle()
 	defer screen.Fini()
 	titles.set(selectorTitle)
-	return runUI(screen, root, query, titles.set)
+	return runUI(screen, root, query, titles.set, failFastGit)
 }
 
 // Only the foreground loop reads terminal input or updates UI state.
 // Interrupt events wake it to consume completed background status scans.
-func runUI(screen tcell.Screen, root, query string, setTitle func(string)) error {
+func runUI(screen tcell.Screen, root, query string, setTitle func(string), failFastGit bool) error {
 	var e, terminalErr error
 	foreground := func(fn func() error) error {
 		if err := screen.Suspend(); err != nil {
@@ -162,6 +162,7 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string)) error
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
 	o := defaultOptions()
+	o.FailFastGit = failFastGit
 	var ps []Project
 	var statuses map[string]string
 	var jobs chan result
@@ -526,6 +527,8 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string)) error
 				o.GPU = !o.GPU
 			case 6:
 				o.YOLO = !o.YOLO
+			case 7:
+				o.FailFastGit = !o.FailFastGit
 			}
 		case "F10", "\r", "\n":
 			if p.Path == "" {

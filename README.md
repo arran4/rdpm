@@ -9,6 +9,7 @@ go install github.com/arran4/rdpm/cmd/rdpm@latest
 rdpm
 rdpm go-subcommand
 rdpm --root ~/src
+rdpm --fail-fast-git
 ```
 
 Requires Go 1.23 or later to build, Git, a Linux terminal with a supported TERM/terminfo entry, and `run-dev-podman.sh` or `run-dev-docker.sh` on PATH. Agent shortcuts require a launcher supporting `-- command [args...]`; Shell works with older launchers. Codex and Antigravity own their session selection; RDPM never reads conversation databases. Choose **Codex resume by ID** in the agent picker to enter or paste a specific Codex session UUID, or use **Codex resume** for the native picker and **Codex latest** for the last session. The ID is passed directly to `codex resume` and is not saved across RDPM runs.
@@ -19,7 +20,7 @@ RDPM sets the terminal title to the active project and agent, including a non-de
 
 **YOLO mode** defaults on for supported agents inside the development container. Codex receives `--dangerously-bypass-approvals-and-sandbox`; Antigravity receives `--dangerously-skip-permissions`, including when continuing a session. Turn it off (Tab, arrows, Space) to omit RDPM's permission override and use the agent's native defaults or existing configuration; this does not guarantee restricted permissions. Shell has no agent permission override. OpenCode server retains its native permissions (the existing server launcher does not support an override), which is indicated in the selector, preview and launch warning. RDPM does not change hook trust, container mounts, networking or privileges. Full access includes mounted files, and managed policy may still constrain effective permissions.
 
-Git defaults to fetch all and fast-forward-only pull when an upstream exists. Status compares against locally cached remote refs; fetch to refresh them. Failed Git operations stop launch. No automatic stash, reset, push or rebase. Non-Git directories including `go.work` roots launch without mutating child repositories; use F4 to browse children. Container and image status are best-effort local checks, not registry checks. Container defaults otherwise remain those of the launcher.
+Git defaults to fetch all and fast-forward-only pull when an upstream exists. Status compares against locally cached remote refs; fetch to refresh them. By default, failed fetch or pull operations print a warning and launch the current checkout; use the **Fail fast on Git errors** checkbox (Tab, arrows, Space), or start with `rdpm --fail-fast-git`, to stop on synchronization errors instead. An explicitly selected branch must switch successfully regardless of this setting, so a failed switch never opens the wrong branch. No automatic stash, reset, push or rebase. Non-Git directories including `go.work` roots launch without mutating child repositories; use F4 to browse children. Container and image status are best-effort local checks, not registry checks. Container defaults otherwise remain those of the launcher.
 
 Search ranks exact names first (case-insensitive), then complete word-separated names and uppercase acronyms (e.g. `GTI` for `git-tag-inc`), then prefixes, words, substrings and fuzzy subsequences. Directory-path matches rank below name matches. Multiple search terms must all match; clear the query to restore discovery order.
 

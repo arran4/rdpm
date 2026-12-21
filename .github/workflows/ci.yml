@@ -94,6 +94,9 @@ jobs:
           go build -o "$RUNNER_TEMP/rdpm" ./cmd/rdpm
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm"
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --resume-id
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream --fail-fast-git
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream --toggle-fail-fast
       - uses: actions/setup-go@v7
         with:
           cache: false
