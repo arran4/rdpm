@@ -100,11 +100,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           cache: false
-          go-version: '1.26.x' # gosubc v0.0.36 requires Go 1.26; ordinary builds use go.mod above.
+          go-version: '1.26.x' # gosubc v0.0.37 requires Go 1.26; ordinary builds use go.mod above.
       - name: Validate and regenerate CLI
         run: |
-          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 list
-          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.36 validate
+          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.37 list
+          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.37 validate
           go generate ./...
           git diff --exit-code
           test -z "$(git status --porcelain -- cmd man)"
