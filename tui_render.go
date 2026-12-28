@@ -324,8 +324,12 @@ func (c canvas) footer(y int, v uiView) {
 }
 
 func (c canvas) modal(v uiView) {
+	if v.modal == "Agent" {
+		c.agentModal(v.picker)
+		return
+	}
 	items := modalItems(v)
-	listModal := v.modal == "Branch" || v.modal == "Worktree" || v.modal == "Agent"
+	listModal := v.modal == "Branch" || v.modal == "Worktree"
 	search := v.modal == "Branch"
 	height := 6
 	if listModal {
@@ -338,9 +342,6 @@ func (c canvas) modal(v uiView) {
 	r := rect{(c.w - width) / 2, (c.h - height) / 2, width, height}
 	c.fill(r, c.p.normal)
 	title := v.modal
-	if v.askLaunch && v.modal == "Agent" {
-		title = "Choose agent to launch"
-	}
 	inner := c.panel(r, title, true)
 	offset := 0
 	if search {
@@ -364,9 +365,6 @@ func (c canvas) modal(v uiView) {
 		}
 	} else {
 		c.row(inner, 0, " "+v.input+"▏", c.p.normal)
-		if v.modal == "Codex session ID" {
-			c.row(inner, 1, " Paste or type the session UUID", c.p.dim)
-		}
 	}
 	c.row(inner, inner.h-2, " "+v.message, c.p.warning)
 	c.row(inner, inner.h-1, " Enter Select / Confirm · Esc Cancel", c.p.accent)

@@ -149,14 +149,19 @@ func TestOpenCodeYOLOWarning(t *testing.T) {
 	v := exampleView()
 	v.options.Agent = "OpenCode server"
 	v.modal = "Agent"
-	if got := strings.Join(modalItems(v), "\n"); !strings.Contains(got, "OpenCode server (YOLO unavailable)") {
+	v.picker = newAgentPicker(v.options, false)
+	s := simulated(t, 100, 30)
+	renderUI(s, v)
+	if got := screenText(s); !strings.Contains(got, "YOLO unavailable for OpenCode") {
 		t.Fatal(got)
 	}
 	if got := strings.Join(preview(v), "\n"); !strings.Contains(got, "YOLO not applied") {
 		t.Fatal(got)
 	}
 	v.options.YOLO = false
-	if got := strings.Join(modalItems(v), "\n"); strings.Contains(got, "YOLO unavailable") {
+	v.picker = newAgentPicker(v.options, false)
+	renderUI(s, v)
+	if got := screenText(s); strings.Contains(got, "YOLO unavailable") {
 		t.Fatal(got)
 	}
 	if got := strings.Join(preview(v), "\n"); strings.Contains(got, "YOLO not applied") {

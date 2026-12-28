@@ -22,7 +22,7 @@ type uiView struct {
 	modalIndex                int
 	branches                  []Branch
 	worktrees                 []Project
-	askLaunch                 bool
+	picker                    agentPicker
 }
 
 func optionLabels(o Options) [optionCount]string {
@@ -112,16 +112,7 @@ func modalItems(v uiView) []string {
 		for _, p := range v.worktrees {
 			items = append(items, p.Path)
 		}
-	case "Agent":
-		for _, agent := range agents {
-			label := agent
-			o := v.options
-			o.Agent = agent
-			if yoloNote(o) != "" {
-				label += " (YOLO unavailable)"
-			}
-			items = append(items, label)
-		}
+
 	}
 	return items
 }

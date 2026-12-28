@@ -1,0 +1,143 @@
+package rdpm
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const testConversation = "00000000-0000-4000-8000-000000000001"
+
+func TestAgentPickerModes(t *testing.T) {
+	for _, row := range agentRows {
+		for _, mode := range row.modes {
+			o := defaultOptions()
+			o.Agent = mode.agent
+			p := newAgentPicker(o, false)
+			if p.mode() != mode {
+				t.Fatalf("did not restore %s", mode.agent)
+			}
+			if mode.id {
+				p.input = testConversation
+			}
+			out, ok := p.accept()
+			if !ok || out.Agent != mode.agent {
+				t.Fatalf("%s: accepted=%v, options=%+v", mode.agent, ok, out)
+			}
+			if mode.agent == "Ask me" {
+				continue
+			}
+			if _, err := command(out); err != nil {
+				t.Fatalf("%s: %v", mode.agent, err)
+			}
+		}
+	}
+}
+
+func TestAgentPickerNavigation(t *testing.T) {
+	o := defaultOptions()
+	p := newAgentPicker(o, true)
+	if p.mode().agent != "Shell" {
+		t.Fatal(p.mode())
+	}
+	p.key("up")
+	if p.mode().agent != "Shell" {
+		t.Fatal("Ask me cannot launch")
+	}
+	for _, key := range []string{"down", "down", "right", "right", "right", "right"} {
+		p.key(key)
+	}
+	if p.mode().agent != "Codex resume by ID" {
+		t.Fatal(p.mode())
+	}
+	if _, ok := p.accept(); ok || p.focus != agentFocusID {
+		t.Fatal("empty ID should stay in editor")
+	}
+	for _, r := range testConversation {
+		p.key(string(r))
+	}
+	p.key("\t")
+	if p.focus != agentFocusOptions {
+		t.Fatal("tab did not reach options")
+	}
+	// Turn Fetch off, switch engine, disable YOLO, and keep the
+	// original Options untouched until acceptance.
+	p.key(" ")
+	p.key("down")
+	p.key("down")
+	p.key(" ")
+	p.option = 5
+	p.key(" ")
+	p.key("backtab")
+	p.key("backtab")
+	if p.focus != agentFocusGrid {
+		t.Fatal("reverse tab did not reach grid")
+	}
+	out, ok := p.accept()
+	if !ok || out.SessionID != testConversation || out.Fetch || out.YOLO || out.Engine != "docker" || !o.Fetch || !o.YOLO || o.Engine != "podman" {
+		t.Fatalf("bad draft/commit: %v %+v %+v", ok, out, o)
+	}
+	got, err := command(out)
+	want := Step{"run-dev-docker.sh", []string{"--", "codex", "resume", testConversation}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v %v, want %+v", got, err, want)
+	}
+	p.key("down")
+	if p.mode().agent != "OpenCode server" || p.col != 0 || p.input != "" {
+		t.Fatal("moving to a one-mode program did not clamp or clear ID")
+	}
+}
+
+func TestAntigravityConversationID(t *testing.T) {
+	for _, yolo := range []bool{true, false} {
+		o := defaultOptions()
+		o.Agent, o.SessionID, o.YOLO = "Antigravity continue by ID", testConversation, yolo
+		want := []string{"--", "agy"}
+		if yolo {
+			want = append(want, "--dangerously-skip-permissions")
+		}
+		want = append(want, "--conversation="+testConversation)
+		got, err := command(o)
+		if err != nil || !reflect.DeepEqual(got.Args, want) {
+			t.Fatalf("got %+v %v, want %v", got, err, want)
+		}
+		o.SessionID = "--continue"
+		if _, err := command(o); err == nil {
+			t.Fatal("accepted an option as conversation ID")
+		}
+	}
+}
+
+func TestAgentGridRendering(t *testing.T) {
+	for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 15}, {32, 12}} {
+		s := simulated(t, size[0], size[1])
+		v := exampleView()
+		v.modal = "Agent"
+		v.options.Agent = "Codex resume by ID"
+		v.picker = newAgentPicker(v.options, true)
+		renderUI(s, v)
+		got := screenText(s)
+		for _, want := range []string{"Codex", "By ID", "Tab fields"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%v missing %q:\n%s", size, want, got)
+			}
+		}
+		v.picker.key("\t")
+		v.picker.input = testConversation
+		renderUI(s, v)
+		got = screenText(s)
+		if !strings.Contains(got, "session ID") || !strings.Contains(got, "000000001") {
+			t.Errorf("%v ID field hidden:\n%s", size, got)
+		}
+		v.picker.key("\t")
+		v.picker.option = 5
+		renderUI(s, v)
+		got = screenText(s)
+		if !strings.Contains(got, "[x] YOLO mode") {
+			t.Errorf("%v toggle hidden:\n%s", size, got)
+		}
+		if size[0] == 120 {
+			t.Logf("Wide grid:\n%s", got)
+		}
+	}
+}

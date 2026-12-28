@@ -122,11 +122,12 @@ fi
         os.write(fd, b"\r")
         wait_for(b"Choose agent to launch")
         if resume_id:
-            for _ in range(4):
-                os.write(fd, b"\x1b[B")
+            # Shell -> Antigravity -> Codex; then New -> Resume -> Latest -> By ID.
+            for key in [b"\x1b[B"] * 2 + [b"\x1b[C"] * 3:
+                os.write(fd, key)
                 time.sleep(0.05)
-            os.write(fd, b"\r")
-            wait_for(b"Codex session ID")
+            os.write(fd, b"\t")
+            wait_for(b"Type/paste")
             os.write(fd, b"--last\r")
             # Tcell may position each word independently, omitting unchanged
             # spaces. Match the distinctive warning word in fresh output;
