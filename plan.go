@@ -18,8 +18,6 @@ type Step struct {
 	Args []string
 }
 
-var agents = []string{"Ask me", "Shell", "Codex", "Codex resume", "Codex latest", "Codex resume by ID", "Antigravity", "Antigravity continue", "OpenCode server"}
-
 func defaultOptions() Options {
 	return Options{Fetch: true, Pull: true, Engine: "podman", Agent: "Ask me", YOLO: true}
 }
@@ -37,6 +35,13 @@ func command(o Options) (Step, error) {
 	}
 	switch o.Agent {
 	case "Shell":
+		// Keep the launcher's native default/current shell behavior.
+	case "Shell sh":
+		s.Args = append(s.Args, "--", "sh")
+	case "Shell bash":
+		s.Args = append(s.Args, "--", "bash")
+	case "Shell zsh":
+		s.Args = append(s.Args, "--", "zsh")
 	case "Codex", "Codex resume", "Codex latest", "Codex resume by ID":
 		s.Args = append(s.Args, "--", "codex")
 		if o.YOLO {
@@ -55,13 +60,19 @@ func command(o Options) (Step, error) {
 			}
 			s.Args = append(s.Args, id)
 		}
-	case "Antigravity", "Antigravity continue":
+	case "Antigravity", "Antigravity continue", "Antigravity continue by ID":
 		s.Args = append(s.Args, "--", "agy")
 		if o.YOLO {
 			s.Args = append(s.Args, "--dangerously-skip-permissions")
 		}
 		if o.Agent == "Antigravity continue" {
 			s.Args = append(s.Args, "--continue")
+		} else if o.Agent == "Antigravity continue by ID" {
+			id, err := sessionID(o.SessionID)
+			if err != nil {
+				return Step{}, fmt.Errorf("enter a valid Antigravity session UUID")
+			}
+			s.Args = append(s.Args, "--conversation="+id)
 		}
 	case "OpenCode server":
 		s.Args = append(s.Args, "--opencode", "--local")

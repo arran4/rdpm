@@ -81,10 +81,10 @@ func TestModalAndFocusRendering(t *testing.T) {
 	}
 	v.modal = ""
 	v.focus = 1
-	v.option = 3
+	v.option = optionPersist
 	s.SetSize(40, 15)
 	renderUI(s, v)
-	if got := screenText(s); !strings.Contains(got, "Agent: Ask me") {
+	if got := screenText(s); !strings.Contains(got, "[ ] Persistent container") || !strings.Contains(got, "F8: Ask me") {
 		t.Fatalf("focused option hidden:\n%s", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestYOLOVisibleWhenFocused(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {94, 25}, {80, 24}, {40, 15}, {48, 12}} {
 		s := simulated(t, size[0], size[1])
 		v := exampleView()
-		v.focus, v.option = 1, 6
+		v.focus, v.option = 1, optionYOLO
 		renderUI(s, v)
 		if got := screenText(s); !strings.Contains(got, "[x] YOLO mode") {
 			t.Fatalf("YOLO hidden at %v:\n%s", size, got)
@@ -149,14 +149,19 @@ func TestOpenCodeYOLOWarning(t *testing.T) {
 	v := exampleView()
 	v.options.Agent = "OpenCode server"
 	v.modal = "Agent"
-	if got := strings.Join(modalItems(v), "\n"); !strings.Contains(got, "OpenCode server (YOLO unavailable)") {
+	v.picker = newAgentPicker(v.options, false)
+	s := simulated(t, 100, 30)
+	renderUI(s, v)
+	if got := screenText(s); !strings.Contains(got, "YOLO unavailable for OpenCode") {
 		t.Fatal(got)
 	}
 	if got := strings.Join(preview(v), "\n"); !strings.Contains(got, "YOLO not applied") {
 		t.Fatal(got)
 	}
 	v.options.YOLO = false
-	if got := strings.Join(modalItems(v), "\n"); strings.Contains(got, "YOLO unavailable") {
+	v.picker = newAgentPicker(v.options, false)
+	renderUI(s, v)
+	if got := screenText(s); strings.Contains(got, "YOLO unavailable") {
 		t.Fatal(got)
 	}
 	if got := strings.Join(preview(v), "\n"); strings.Contains(got, "YOLO not applied") {
