@@ -5,7 +5,16 @@ import (
 	"strings"
 )
 
-const optionCount = 8
+const (
+	optionFetch = iota
+	optionPull
+	optionEngine
+	optionPersist
+	optionGPU
+	optionYOLO
+	optionFailFastGit
+	optionCount
+)
 
 // uiView is a read-only snapshot for rendering. Rendering does not execute
 // Git commands, discover files, change selection or launch a session.
@@ -33,14 +42,37 @@ func optionLabels(o Options) [optionCount]string {
 		return "[ ]"
 	}
 	return [optionCount]string{
-		check(o.Fetch) + " Fetch all",
-		check(o.Pull) + " Pull ff-only",
-		"Engine: " + o.Engine,
-		"Agent: " + o.Agent,
-		check(o.Persist) + " Persistent container",
-		check(o.GPU) + " GPU",
-		check(o.YOLO) + " YOLO mode",
-		check(o.FailFastGit) + " Fail fast on Git errors",
+		optionFetch:       check(o.Fetch) + " Fetch all",
+		optionPull:        check(o.Pull) + " Pull ff-only",
+		optionEngine:      "Engine: " + o.Engine,
+		optionPersist:     check(o.Persist) + " Persistent container",
+		optionGPU:         check(o.GPU) + " GPU",
+		optionYOLO:        check(o.YOLO) + " YOLO mode",
+		optionFailFastGit: check(o.FailFastGit) + " Fail fast on Git errors",
+	}
+}
+
+// Both the main selector and the launch grid edit the same options.
+func toggleOption(o *Options, opt int) {
+	switch opt {
+	case optionFetch:
+		o.Fetch = !o.Fetch
+	case optionPull:
+		o.Pull = !o.Pull
+	case optionEngine:
+		if o.Engine == "podman" {
+			o.Engine = "docker"
+		} else {
+			o.Engine = "podman"
+		}
+	case optionPersist:
+		o.Persist = !o.Persist
+	case optionGPU:
+		o.GPU = !o.GPU
+	case optionYOLO:
+		o.YOLO = !o.YOLO
+	case optionFailFastGit:
+		o.FailFastGit = !o.FailFastGit
 	}
 }
 

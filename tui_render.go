@@ -188,7 +188,7 @@ func (c canvas) details(r rect, v uiView) {
 }
 
 func (c canvas) options(r rect, v uiView, columns int) {
-	inner := c.panel(r, "LAUNCH OPTIONS · Tab / Space", v.focus == 1)
+	inner := c.panel(r, "LAUNCH OPTIONS · F8: "+v.options.Agent, v.focus == 1)
 	labels := optionLabels(v.options)
 	rows := (len(labels) + columns - 1) / columns
 	first := 0

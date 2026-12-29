@@ -81,10 +81,10 @@ func TestModalAndFocusRendering(t *testing.T) {
 	}
 	v.modal = ""
 	v.focus = 1
-	v.option = 3
+	v.option = optionPersist
 	s.SetSize(40, 15)
 	renderUI(s, v)
-	if got := screenText(s); !strings.Contains(got, "Agent: Ask me") {
+	if got := screenText(s); !strings.Contains(got, "[ ] Persistent container") || !strings.Contains(got, "F8: Ask me") {
 		t.Fatalf("focused option hidden:\n%s", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestYOLOVisibleWhenFocused(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {94, 25}, {80, 24}, {40, 15}, {48, 12}} {
 		s := simulated(t, size[0], size[1])
 		v := exampleView()
-		v.focus, v.option = 1, 6
+		v.focus, v.option = 1, optionYOLO
 		renderUI(s, v)
 		if got := screenText(s); !strings.Contains(got, "[x] YOLO mode") {
 			t.Fatalf("YOLO hidden at %v:\n%s", size, got)

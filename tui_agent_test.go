@@ -66,7 +66,7 @@ func TestAgentPickerNavigation(t *testing.T) {
 	p.key("down")
 	p.key("down")
 	p.key(" ")
-	p.option = 5
+	p.option = optionYOLO
 	p.key(" ")
 	p.key("backtab")
 	p.key("backtab")
@@ -130,7 +130,7 @@ func TestAgentGridRendering(t *testing.T) {
 			t.Errorf("%v ID field hidden:\n%s", size, got)
 		}
 		v.picker.key("\t")
-		v.picker.option = 5
+		v.picker.option = optionYOLO
 		renderUI(s, v)
 		got = screenText(s)
 		if !strings.Contains(got, "[x] YOLO mode") {
@@ -139,5 +139,91 @@ func TestAgentGridRendering(t *testing.T) {
 		if size[0] == 120 {
 			t.Logf("Wide grid:\n%s", got)
 		}
+	}
+}
+
+func TestShellModes(t *testing.T) {
+	for _, engine := range []string{"podman", "docker"} {
+		for i, tt := range []struct {
+			label string
+			args  []string
+		}{
+			{"Default", nil},
+			{"sh", []string{"--", "sh"}},
+			{"bash", []string{"--", "bash"}},
+			{"zsh", []string{"--", "zsh"}},
+		} {
+			o := defaultOptions()
+			o.Engine = engine
+			p := newAgentPicker(o, true)
+			for j := 0; j < i; j++ {
+				p.key("right")
+			}
+			if p.mode().label != tt.label {
+				t.Fatalf("mode %d: %+v", i, p.mode())
+			}
+			out, ok := p.accept()
+			if !ok {
+				t.Fatal("shell choice rejected")
+			}
+			got, err := command(out)
+			want := Step{"run-dev-" + engine + ".sh", tt.args}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s/%s: got %+v %v, want %+v", engine, tt.label, got, err, want)
+			}
+			out.Persist, out.GPU = true, true
+			got, err = command(out)
+			want.Args = append([]string{"--persist-container", "--gpu"}, tt.args...)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s/%s with extras: got %+v %v, want %+v", engine, tt.label, got, err, want)
+			}
+		}
+	}
+}
+
+func TestLaunchOptionsParity(t *testing.T) {
+	o := defaultOptions()
+	p := newAgentPicker(o, false)
+	p.key("\t")
+	if p.focus != agentFocusOptions {
+		t.Fatal("skip unavailable ID editor")
+	}
+	want := o
+	want.Fetch, want.Pull, want.Persist, want.GPU, want.YOLO, want.FailFastGit = false, false, true, true, false, true
+	want.Engine = "docker"
+	for i := range optionCount {
+		if p.option != i {
+			t.Fatalf("option %d unreachable", i)
+		}
+		p.key(" ")
+		p.key("down")
+	}
+	got, ok := p.accept()
+	if !ok || got != want {
+		t.Fatalf("all seven extras should be selectable: got %+v, want %+v", got, want)
+	}
+	if p.option != 0 || o != defaultOptions() {
+		t.Fatal("option traversal did not wrap or original state changed")
+	}
+	main := o
+	for i := range optionCount {
+		toggleOption(&main, i)
+	}
+	if main != got {
+		t.Fatalf("main and grid diverged: %+v vs %+v", main, got)
+	}
+	// The same seven controls, once each, with no second program picker.
+	s := simulated(t, 76, 20)
+	c := canvas{s, 76, 20, styles(s)}
+	c.agentOptions(rect{0, 0, 76, 20}, p, 2)
+	s.Show()
+	text := screenText(s)
+	for _, label := range optionLabels(want) {
+		if strings.Count(text, label) != 1 {
+			t.Fatalf("missing/duplicate extra %q:\n%s", label, text)
+		}
+	}
+	if strings.Contains(text, "Agent:") || strings.Contains(text, "Ask me") {
+		t.Fatalf("redundant program picker rendered:\n%s", text)
 	}
 }

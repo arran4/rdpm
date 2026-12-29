@@ -29,7 +29,7 @@ func (c canvas) agentModal(p agentPicker) {
 	if body.w < 56 {
 		cols = 1
 	}
-	optionsH := (len(pickerOptions) + cols - 1) / cols
+	optionsH := (optionCount + cols - 1) / cols
 	// A short terminal shows the focused section, with Tab always
 	// reaching the remaining sections. Never hide the focused control.
 	if body.h >= gridH+idH+1+optionsH {
@@ -148,13 +148,13 @@ func (c canvas) agentID(r rect, p agentPicker) {
 
 func (c canvas) agentOptions(r rect, p agentPicker, columns int) {
 	labels := optionLabels(p.options)
-	rows := (len(pickerOptions) + columns - 1) / columns
+	rows := (optionCount + columns - 1) / columns
 	first := 0
 	if rows > r.h {
-		columns, rows = 1, len(pickerOptions)
+		columns, rows = 1, optionCount
 		first = max(0, p.option-r.h+1)
 	}
-	for i := first; i < len(pickerOptions); i++ {
+	for i := first; i < optionCount; i++ {
 		col, row := (i-first)/rows, (i-first)%rows
 		if row >= r.h {
 			continue
@@ -166,6 +166,6 @@ func (c canvas) agentOptions(r rect, p agentPicker, columns int) {
 			style = c.p.focused
 		}
 		c.fill(rect{x, r.y + row, width, 1}, style)
-		c.text(x, r.y+row, width, " "+labels[pickerOptions[i]], style)
+		c.text(x, r.y+row, width, " "+labels[i], style)
 	}
 }

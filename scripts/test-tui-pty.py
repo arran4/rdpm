@@ -16,6 +16,10 @@ import time
 
 binary = os.path.abspath(sys.argv[1])
 resume_id = "--resume-id" in sys.argv[2:]
+shell = next((arg.split("=", 1)[1] for arg in sys.argv[2:] if arg.startswith("--shell=")), "")
+grid_options = "--grid-options" in sys.argv[2:]
+assert shell in ("", "sh", "bash", "zsh")
+assert not (resume_id and shell)
 deleted_upstream = "--deleted-upstream" in sys.argv[2:]
 strict_cli = "--fail-fast-git" in sys.argv[2:]
 strict_tui = "--toggle-fail-fast" in sys.argv[2:]
@@ -49,6 +53,14 @@ with tempfile.TemporaryDirectory() as tmp:
 set -eu
 test -t 0
 test "$(stty -g)" = "$RDPM_INITIAL_TTY"
+if [ "${RDPM_TEST_GRID_OPTIONS:-}" = 1 ]; then
+    test "${0##*/}" = run-dev-docker.sh
+    test "$1" = --persist-container
+    test "$2" = --gpu
+    shift 2
+else
+    test "${0##*/}" = run-dev-podman.sh
+fi
 if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
     test "$#" = 5
     test "$1" = --
@@ -56,6 +68,10 @@ if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
     test "$3" = --dangerously-bypass-approvals-and-sandbox
     test "$4" = resume
     test "$5" = 00000000-0000-4000-8000-000000000001
+elif [ -n "${RDPM_TEST_SHELL:-}" ]; then
+    test "$#" = 2
+    test "$1" = --
+    test "$2" = "$RDPM_TEST_SHELL"
 else
     test "$#" = 0
 fi
@@ -68,6 +84,7 @@ if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
 fi
 """)
     launcher.chmod(0o755)
+    (tools / "run-dev-docker.sh").symlink_to(launcher.name)
     qdbus = tools / "qdbus6"
     qdbus.write_text("#!/bin/sh\nprintf '%s\\n' '%w : %n'\n")
     qdbus.chmod(0o755)
@@ -81,6 +98,8 @@ fi
         os.environ.pop("TMUX", None)
         os.environ.pop("STY", None)
         os.environ["RDPM_TEST_RESUME_ID"] = "1" if resume_id else "0"
+        os.environ["RDPM_TEST_SHELL"] = shell
+        os.environ["RDPM_TEST_GRID_OPTIONS"] = "1" if grid_options else "0"
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
         os.environ["RDPM_INITIAL_TTY"] = subprocess.check_output(["stty", "-g"], text=True).strip()
         args = [binary, "--root", str(root)]
@@ -136,6 +155,18 @@ fi
             assert b"RDPM_HANDOFF" not in output, "invalid ID launched a session"
             os.write(fd, b"\x7f" * 6 + mock_id.encode() + b"\r")
         else:
+            if shell:
+                for _ in range(("","sh","bash","zsh").index(shell)):
+                    os.write(fd, b"\x1b[C")
+                    time.sleep(0.05)
+            if grid_options:
+                # Options use the same order as the main screen:
+                # Engine, Persistent container, GPU.
+                os.write(fd, b"\t")
+                wait_for(b"Space toggle")
+                for key in [b"\x1b[B", b"\x1b[B", b" ", b"\x1b[B", b" ", b"\x1b[B", b" "]:
+                    os.write(fd, key)
+                    time.sleep(0.05)
             os.write(fd, b"\r")
         if strict:
             wait_for(b"pull failed:")
@@ -160,7 +191,7 @@ fi
         wait_for(b"RDPM_HANDOFF")
         if deleted_upstream:
             assert b"Warning: pull failed:" in output
-        agent = "Codex" if resume_id else "Shell"
+        agent = "Codex" if resume_id else ("Shell " + shell if shell else "Shell")
         for osc in (0, 30):
             project = "sample [feature]" if deleted_upstream else "sample"
             title = f"\x1b]{osc};{project} — {agent}\x07".encode()

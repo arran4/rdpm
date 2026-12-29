@@ -35,6 +35,13 @@ func command(o Options) (Step, error) {
 	}
 	switch o.Agent {
 	case "Shell":
+		// Keep the launcher's native default/current shell behavior.
+	case "Shell sh":
+		s.Args = append(s.Args, "--", "sh")
+	case "Shell bash":
+		s.Args = append(s.Args, "--", "bash")
+	case "Shell zsh":
+		s.Args = append(s.Args, "--", "zsh")
 	case "Codex", "Codex resume", "Codex latest", "Codex resume by ID":
 		s.Args = append(s.Args, "--", "codex")
 		if o.YOLO {

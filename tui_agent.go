@@ -15,7 +15,7 @@ type agentRow struct {
 // Keep the existing Options.Agent values as the command-plan boundary.
 var agentRows = []agentRow{
 	{"Ask me", []agentMode{{"Choose later", "Ask me", false}}},
-	{"Shell", []agentMode{{"Open", "Shell", false}}},
+	{"Shell", []agentMode{{"Default", "Shell", false}, {"sh", "Shell sh", false}, {"bash", "Shell bash", false}, {"zsh", "Shell zsh", false}}},
 	{"Antigravity", []agentMode{{"New", "Antigravity", false}, {"Continue", "Antigravity continue", false}, {"By ID", "Antigravity continue by ID", true}}},
 	{"Codex", []agentMode{{"New", "Codex", false}, {"Resume", "Codex resume", false}, {"Latest", "Codex latest", false}, {"By ID", "Codex resume by ID", true}}},
 	{"OpenCode", []agentMode{{"Server", "OpenCode server", false}}},
@@ -34,10 +34,6 @@ type agentPicker struct {
 	input, message          string
 	launch                  bool
 }
-
-// The main options panel includes the agent picker at index 3; do not
-// recursively expose it in the picker itself.
-var pickerOptions = []int{0, 1, 2, 4, 5, 6, 7}
 
 func newAgentPicker(o Options, launch bool) agentPicker {
 	p := agentPicker{options: o, launch: launch, input: o.SessionID}
@@ -126,11 +122,11 @@ func (p *agentPicker) key(k string) {
 	case agentFocusOptions:
 		switch k {
 		case "up":
-			p.option = (p.option + len(pickerOptions) - 1) % len(pickerOptions)
+			p.option = (p.option + optionCount - 1) % optionCount
 		case "down":
-			p.option = (p.option + 1) % len(pickerOptions)
+			p.option = (p.option + 1) % optionCount
 		case " ":
-			toggleOption(&p.options, pickerOptions[p.option])
+			toggleOption(&p.options, p.option)
 		}
 	}
 }
@@ -148,27 +144,4 @@ func (p *agentPicker) accept() (Options, bool) {
 		o.SessionID = id
 	}
 	return o, true
-}
-
-func toggleOption(o *Options, opt int) {
-	switch opt {
-	case 0:
-		o.Fetch = !o.Fetch
-	case 1:
-		o.Pull = !o.Pull
-	case 2:
-		if o.Engine == "podman" {
-			o.Engine = "docker"
-		} else {
-			o.Engine = "podman"
-		}
-	case 4:
-		o.Persist = !o.Persist
-	case 5:
-		o.GPU = !o.GPU
-	case 6:
-		o.YOLO = !o.YOLO
-	case 7:
-		o.FailFastGit = !o.FailFastGit
-	}
 }

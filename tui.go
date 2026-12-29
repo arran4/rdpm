@@ -490,14 +490,10 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				branch = Branch{}
 				break
 			}
-			if opt == 3 {
-				openPicker(false)
-			} else {
-				oldEngine := o.Engine
-				toggleOption(&o, opt)
-				if oldEngine != o.Engine {
-					refreshEngine()
-				}
+			oldEngine := o.Engine
+			toggleOption(&o, opt)
+			if oldEngine != o.Engine {
+				refreshEngine()
 			}
 		case "F10", "\r", "\n":
 			if p.Path == "" {
