@@ -192,8 +192,17 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 	var ws []Project
 	var cloneURL string
 	var picker agentPicker
+	var p Project
 	openPicker := func(launch bool) {
 		picker = newAgentPicker(o, launch)
+		if p.Kind == "git" {
+			available, err := branches(p)
+			if err != nil {
+				picker.message = "Cannot list branches: " + err.Error()
+			} else {
+				picker.setBranches(branch, available)
+			}
+		}
 		modal = "Agent"
 	}
 	refresh := func() {
@@ -210,7 +219,6 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 		branch = Branch{}
 	}
 	refresh()
-	var p Project
 	redraw := true
 	for {
 		if terminalErr != nil {
@@ -300,6 +308,9 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 					}
 					oldEngine := o.Engine
 					o = updated
+					if selected, ok := picker.selectedBranch(); ok {
+						branch = selected
+					}
 					if oldEngine != o.Engine {
 						refreshEngine()
 					}

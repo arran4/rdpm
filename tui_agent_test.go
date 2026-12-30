@@ -40,6 +40,10 @@ func TestAgentPickerNavigation(t *testing.T) {
 	if p.mode().agent != "Shell" {
 		t.Fatal(p.mode())
 	}
+	if p.focus != agentFocusOptions {
+		t.Fatal("launch should focus options first")
+	}
+	p.key("\t")
 	p.key("up")
 	if p.mode().agent != "Shell" {
 		t.Fatal("Ask me cannot launch")
@@ -115,6 +119,7 @@ func TestAgentGridRendering(t *testing.T) {
 		v.modal = "Agent"
 		v.options.Agent = "Codex resume by ID"
 		v.picker = newAgentPicker(v.options, true)
+		v.picker.key("\t")
 		renderUI(s, v)
 		got := screenText(s)
 		for _, want := range []string{"Codex", "By ID", "Tab fields"} {
@@ -156,6 +161,7 @@ func TestShellModes(t *testing.T) {
 			o := defaultOptions()
 			o.Engine = engine
 			p := newAgentPicker(o, true)
+			p.key("\t")
 			for j := 0; j < i; j++ {
 				p.key("right")
 			}
@@ -184,7 +190,6 @@ func TestShellModes(t *testing.T) {
 func TestLaunchOptionsParity(t *testing.T) {
 	o := defaultOptions()
 	p := newAgentPicker(o, false)
-	p.key("\t")
 	if p.focus != agentFocusOptions {
 		t.Fatal("skip unavailable ID editor")
 	}
@@ -225,5 +230,57 @@ func TestLaunchOptionsParity(t *testing.T) {
 	}
 	if strings.Contains(text, "Agent:") || strings.Contains(text, "Ask me") {
 		t.Fatalf("redundant program picker rendered:\n%s", text)
+	}
+}
+
+func TestAgentPickerBranchDraftAndLayout(t *testing.T) {
+	o := defaultOptions()
+	current := Branch{Name: "main", Label: "main"}
+	remote := Branch{Name: "origin/topic", Label: "origin/topic [remote]", Remote: true}
+	p := newAgentPicker(o, true)
+	p.setBranches(current, []Branch{current, remote})
+	if p.focus != agentFocusOptions {
+		t.Fatal("expected options focused above branch and mode")
+	}
+	p.key("\t")
+	if p.focus != agentFocusBranch {
+		t.Fatal("branch must precede mode")
+	}
+	for _, k := range "topic" {
+		p.key(string(k))
+	}
+	got, ok := p.selectedBranch()
+	if !ok || got != remote || current.Name != "main" {
+		t.Fatalf("wrong draft branch: %+v", got)
+	}
+	p.key("x")
+	if _, ok := p.accept(); ok || p.focus != agentFocusBranch {
+		t.Fatal("no match must prevent launch")
+	}
+	p.key("\x7f")
+	p.key("\t")
+	p.key("down")
+	p.key("right")
+	out, ok := p.accept()
+	if !ok || out.Agent != "Antigravity continue" {
+		t.Fatalf("unexpected accepted mode: %+v", out)
+	}
+	steps := gitSteps(Project{Kind: "git"}, remote, out)
+	if len(steps) != 2 || !reflect.DeepEqual(steps[1].Args, []string{"switch", "--no-guess", "--track", "--", remote.Name}) {
+		t.Fatalf("unsafe branch launch: %+v", steps)
+	}
+	for _, size := range [][2]int{{120, 32}, {40, 15}, {32, 12}} {
+		screen := simulated(t, size[0], size[1])
+		v := exampleView()
+		v.modal, v.picker = "Agent", p
+		v.picker.focus = agentFocusBranch
+		renderUI(screen, v)
+		got := screenText(screen)
+		if !strings.Contains(got, "Branch") || !strings.Contains(got, "origin/topic") {
+			t.Fatalf("branch inaccessible at %v:\n%s", size, got)
+		}
+		if size[0] == 120 && !(strings.Index(got, "Options") < strings.Index(got, "Branch") && strings.Index(got, "Branch") < strings.Index(got, "Antigravity")) {
+			t.Fatalf("sections not in focus order:\n%s", got)
+		}
 	}
 }

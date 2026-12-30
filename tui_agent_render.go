@@ -7,7 +7,7 @@ import (
 )
 
 func (c canvas) agentModal(p agentPicker) {
-	height, width := min(c.h-2, 19), min(c.w-2, 76)
+	height, width := min(c.h-2, 22), min(c.w-2, 76)
 	r := rect{(c.w - width) / 2, (c.h - height) / 2, width, height}
 	c.fill(r, c.p.normal)
 	title := "Choose agent"
@@ -30,23 +30,32 @@ func (c canvas) agentModal(p agentPicker) {
 		cols = 1
 	}
 	optionsH := (optionCount + cols - 1) / cols
+	branchH := 0
+	if len(p.branches) > 0 {
+		branchH = 3
+	}
 	// A short terminal shows the focused section, with Tab always
 	// reaching the remaining sections. Never hide the focused control.
-	if body.h >= gridH+idH+1+optionsH {
-		c.agentGrid(rect{body.x, body.y, body.w, gridH}, p, first)
-		y := body.y + gridH
+	if body.h >= gridH+idH+1+optionsH+branchH {
+		c.row(body, 0, " Options", c.p.accent)
+		c.agentOptions(rect{body.x, body.y + 1, body.w, optionsH}, p, cols)
+		y := body.y + 1 + optionsH
+		if branchH > 0 {
+			c.agentBranch(rect{body.x, y, body.w, branchH}, p)
+			y += branchH
+		}
+		c.agentGrid(rect{body.x, y, body.w, gridH}, p, first)
+		y += gridH
 		if idH > 0 {
 			c.agentID(rect{body.x, y, body.w, idH}, p)
-			y += idH
 		}
-		c.text(body.x, y, body.w, " Options", c.p.accent)
-		y++
-		c.agentOptions(rect{body.x, y, body.w, body.y + body.h - y}, p, cols)
 	} else {
 		switch p.focus {
 		case agentFocusOptions:
 			c.row(body, 0, " "+p.mode().agent+" · Options", c.p.accent)
 			c.agentOptions(rect{body.x, body.y + 1, body.w, body.h - 1}, p, cols)
+		case agentFocusBranch:
+			c.agentBranch(body, p)
 		case agentFocusID:
 			c.row(body, 0, " "+p.mode().agent, c.p.accent)
 			c.agentID(rect{body.x, body.y + 1, body.w, body.h - 1}, p)
@@ -72,6 +81,8 @@ func (c canvas) agentModal(p agentPicker) {
 	switch p.focus {
 	case agentFocusID:
 		hint = " Type/paste session UUID"
+	case agentFocusBranch:
+		hint = " ↑↓ Branch  Type to filter"
 	case agentFocusOptions:
 		hint = " ↑↓ Move  Space toggle"
 	}
@@ -129,6 +140,20 @@ func (c canvas) agentGrid(r rect, p agentPicker, start int) {
 			c.text(r.x+labelWidth, y, r.w-labelWidth, mode, style)
 		}
 	}
+}
+
+func (c canvas) agentBranch(r rect, p agentPicker) {
+	c.row(r, 0, " Branch", c.p.accent)
+	style := c.p.normal
+	if p.focus == agentFocusBranch {
+		style = c.p.focused
+	}
+	c.row(r, 1, " Filter: "+p.branchQuery+"▏", style)
+	label := "No matching branch"
+	if b, ok := p.selectedBranch(); ok {
+		label = fmt.Sprintf("%s (%d/%d)", b.Label, p.branchIndex+1, len(p.filteredBranches()))
+	}
+	c.row(r, 2, " › "+label, style)
 }
 
 func (c canvas) agentID(r rect, p agentPicker) {
