@@ -98,6 +98,7 @@ jobs:
             python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --shell="$shell"
           done
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --shell=zsh --grid-options
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --select-branch
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream --fail-fast-git
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream --toggle-fail-fast
