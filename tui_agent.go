@@ -25,6 +25,7 @@ const (
 	agentFocusGrid = iota
 	agentFocusID
 	agentFocusOptions
+	agentFocusBranch
 )
 
 // All edits stay in the draft until the dialog is accepted.
@@ -33,10 +34,13 @@ type agentPicker struct {
 	row, col, focus, option int
 	input, message          string
 	launch                  bool
+	branches                []Branch
+	branchIndex             int
+	branchQuery             string
 }
 
 func newAgentPicker(o Options, launch bool) agentPicker {
-	p := agentPicker{options: o, launch: launch, input: o.SessionID}
+	p := agentPicker{options: o, launch: launch, input: o.SessionID, focus: agentFocusOptions}
 	if launch && o.Agent == "Ask me" {
 		p.row = 1 // Shell is the default launch; Ask me remains a preference.
 		return p
@@ -57,9 +61,13 @@ func (p agentPicker) mode() agentMode {
 }
 
 func (p *agentPicker) moveFocus(back bool) {
-	areas := []int{agentFocusGrid, agentFocusOptions}
+	areas := []int{agentFocusOptions}
+	if len(p.branches) > 0 {
+		areas = append(areas, agentFocusBranch)
+	}
+	areas = append(areas, agentFocusGrid)
 	if p.mode().id {
-		areas = []int{agentFocusGrid, agentFocusID, agentFocusOptions}
+		areas = append(areas, agentFocusID)
 	}
 	for i, area := range areas {
 		if area == p.focus {
@@ -71,7 +79,40 @@ func (p *agentPicker) moveFocus(back bool) {
 			return
 		}
 	}
-	p.focus = agentFocusGrid
+	p.focus = agentFocusOptions
+}
+
+// Branch choices are a draft too. Keep the current selection even if Git
+// no longer lists it; the existing explicit branch-switch error path handles
+// stale refs on launch, rather than silently choosing a different branch.
+func (p *agentPicker) setBranches(current Branch, branches []Branch) {
+	p.branches = append([]Branch{{Label: "Keep current branch"}}, branches...)
+	for i, b := range p.branches {
+		if b.Name == current.Name && b.Remote == current.Remote {
+			p.branchIndex = i
+			return
+		}
+	}
+	p.branches = append(p.branches, current)
+	p.branchIndex = len(p.branches) - 1
+}
+
+func (p agentPicker) filteredBranches() []Branch {
+	var result []Branch
+	for _, b := range p.branches {
+		if matches(b.Label, p.branchQuery) {
+			result = append(result, b)
+		}
+	}
+	return result
+}
+
+func (p agentPicker) selectedBranch() (Branch, bool) {
+	branches := p.filteredBranches()
+	if p.branchIndex < 0 || p.branchIndex >= len(branches) {
+		return Branch{}, false
+	}
+	return branches[p.branchIndex], true
 }
 
 func (p *agentPicker) selectMode(row, col int) {
@@ -119,6 +160,22 @@ func (p *agentPicker) key(k string) {
 				p.message = ""
 			}
 		}
+	case agentFocusBranch:
+		switch k {
+		case "up":
+			p.branchIndex = max(0, p.branchIndex-1)
+		case "down":
+			p.branchIndex = max(0, min(len(p.filteredBranches())-1, p.branchIndex+1))
+		case "\x7f", "\b":
+			p.branchQuery = erase(p.branchQuery)
+			p.branchIndex = 0
+		default:
+			if printableKey(k) {
+				p.branchQuery += k
+				p.branchIndex = 0
+			}
+		}
+		p.message = ""
 	case agentFocusOptions:
 		switch k {
 		case "up":
@@ -132,6 +189,13 @@ func (p *agentPicker) key(k string) {
 }
 
 func (p *agentPicker) accept() (Options, bool) {
+	if len(p.branches) > 0 {
+		if _, ok := p.selectedBranch(); !ok {
+			p.message = "Select a matching branch or clear the filter"
+			p.focus = agentFocusBranch
+			return Options{}, false
+		}
+	}
 	o := p.options
 	o.Agent, o.SessionID = p.mode().agent, ""
 	if p.mode().id {
