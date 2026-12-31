@@ -94,17 +94,22 @@ jobs:
           go build -o "$RUNNER_TEMP/rdpm" ./cmd/rdpm
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm"
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --resume-id
+          for shell in sh bash zsh; do
+            python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --shell="$shell"
+          done
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --shell=zsh --grid-options
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --select-branch
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream --fail-fast-git
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --deleted-upstream --toggle-fail-fast
       - uses: actions/setup-go@v7
         with:
           cache: false
-          go-version: '1.26.x' # gosubc v0.0.37 requires Go 1.26; ordinary builds use go.mod above.
+          go-version: '1.26.x' # gosubc v0.0.39 requires Go 1.26; ordinary builds use go.mod above.
       - name: Validate and regenerate CLI
         run: |
-          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.37 list
-          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.37 validate
+          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.39 list
+          go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.39 validate
           go generate ./...
           git diff --exit-code
           test -z "$(git status --porcelain -- cmd man)"

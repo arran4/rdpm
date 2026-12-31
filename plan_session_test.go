@@ -39,22 +39,22 @@ func TestInvalidCodexSessionID(t *testing.T) {
 func TestCodexSessionDialogAndPreview(t *testing.T) {
 	const id = "00000000-0000-4000-8000-000000000001"
 	v := exampleView()
-	v.modal = "Codex session ID"
-	v.askLaunch = true
-	v.input = id
+	v.modal = "Agent"
+	v.options.Agent = "Codex resume by ID"
+	v.picker = newAgentPicker(v.options, true)
+	v.picker.focus = agentFocusID
+	v.picker.input = id
 	s := simulated(t, 100, 30)
 	renderUI(s, v)
-	if got := screenText(s); !strings.Contains(got, "Codex session ID") || !strings.Contains(got, id) || !strings.Contains(got, "Paste or type the session UUID") {
+	if got := screenText(s); !strings.Contains(got, "Codex session ID") || !strings.Contains(got, id) || !strings.Contains(got, "Type/paste session UUID") {
 		t.Fatal(got)
 	}
-	v.input = "--last"
-	_, err := sessionID(v.input)
-	if err == nil {
+	v.picker.input = "--last"
+	if _, ok := v.picker.accept(); ok {
 		t.Fatal("invalid ID accepted")
 	}
-	v.message = err.Error()
 	renderUI(s, v)
-	if got := screenText(s); !strings.Contains(got, "enter a valid Codex session UUID") {
+	if got := screenText(s); !strings.Contains(got, "Enter a valid Codex session UUID") {
 		t.Fatal(got)
 	}
 	v.options.Agent, v.options.SessionID = "Codex resume by ID", id

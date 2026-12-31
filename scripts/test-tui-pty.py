@@ -16,7 +16,13 @@ import time
 
 binary = os.path.abspath(sys.argv[1])
 resume_id = "--resume-id" in sys.argv[2:]
+shell = next((arg.split("=", 1)[1] for arg in sys.argv[2:] if arg.startswith("--shell=")), "")
+grid_options = "--grid-options" in sys.argv[2:]
+assert shell in ("", "sh", "bash", "zsh")
+assert not (resume_id and shell)
 deleted_upstream = "--deleted-upstream" in sys.argv[2:]
+select_branch = "--select-branch" in sys.argv[2:]
+assert not (select_branch and deleted_upstream)
 strict_cli = "--fail-fast-git" in sys.argv[2:]
 strict_tui = "--toggle-fail-fast" in sys.argv[2:]
 strict = strict_cli or strict_tui
@@ -26,7 +32,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp) / "projects"
     sample = root / "sample"
     sample.mkdir(parents=True)
-    if deleted_upstream:
+    if deleted_upstream or select_branch:
         remote = pathlib.Path(tmp) / "origin"
         def git(directory, *args):
             subprocess.run(["git", "-C", str(directory), *args], check=True,
@@ -41,7 +47,10 @@ with tempfile.TemporaryDirectory() as tmp:
         git(sample, "push", "-u", "origin", "main")
         git(sample, "switch", "-c", "feature")
         git(sample, "push", "-u", "origin", "feature")
-        git(remote, "update-ref", "-d", "refs/heads/feature")
+        if deleted_upstream:
+            git(remote, "update-ref", "-d", "refs/heads/feature")
+        else:
+            git(sample, "branch", "topic", "main")
     tools = pathlib.Path(tmp) / "bin"
     tools.mkdir()
     launcher = tools / "run-dev-podman.sh"
@@ -49,6 +58,17 @@ with tempfile.TemporaryDirectory() as tmp:
 set -eu
 test -t 0
 test "$(stty -g)" = "$RDPM_INITIAL_TTY"
+if [ "${RDPM_TEST_SELECT_BRANCH:-}" = 1 ]; then
+    test "$(git branch --show-current)" = topic
+fi
+if [ "${RDPM_TEST_GRID_OPTIONS:-}" = 1 ]; then
+    test "${0##*/}" = run-dev-docker.sh
+    test "$1" = --persist-container
+    test "$2" = --gpu
+    shift 2
+else
+    test "${0##*/}" = run-dev-podman.sh
+fi
 if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
     test "$#" = 5
     test "$1" = --
@@ -56,6 +76,10 @@ if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
     test "$3" = --dangerously-bypass-approvals-and-sandbox
     test "$4" = resume
     test "$5" = 00000000-0000-4000-8000-000000000001
+elif [ -n "${RDPM_TEST_SHELL:-}" ]; then
+    test "$#" = 2
+    test "$1" = --
+    test "$2" = "$RDPM_TEST_SHELL"
 else
     test "$#" = 0
 fi
@@ -68,6 +92,7 @@ if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
 fi
 """)
     launcher.chmod(0o755)
+    (tools / "run-dev-docker.sh").symlink_to(launcher.name)
     qdbus = tools / "qdbus6"
     qdbus.write_text("#!/bin/sh\nprintf '%s\\n' '%w : %n'\n")
     qdbus.chmod(0o755)
@@ -81,6 +106,9 @@ fi
         os.environ.pop("TMUX", None)
         os.environ.pop("STY", None)
         os.environ["RDPM_TEST_RESUME_ID"] = "1" if resume_id else "0"
+        os.environ["RDPM_TEST_SHELL"] = shell
+        os.environ["RDPM_TEST_GRID_OPTIONS"] = "1" if grid_options else "0"
+        os.environ["RDPM_TEST_SELECT_BRANCH"] = "1" if select_branch else "0"
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
         os.environ["RDPM_INITIAL_TTY"] = subprocess.check_output(["stty", "-g"], text=True).strip()
         args = [binary, "--root", str(root)]
@@ -121,12 +149,27 @@ fi
             os.write(fd, b"\t")
         os.write(fd, b"\r")
         wait_for(b"Choose agent to launch")
-        if resume_id:
-            for _ in range(4):
-                os.write(fd, b"\x1b[B")
+        # Options now receive initial focus. Tune them before choosing
+        # a branch or agent mode, just as the real launch path does.
+        if grid_options:
+            for key in [b"\x1b[B", b"\x1b[B", b" ", b"\x1b[B", b" ", b"\x1b[B", b" "]:
+                os.write(fd, key)
                 time.sleep(0.05)
-            os.write(fd, b"\r")
-            wait_for(b"Codex session ID")
+        if select_branch:
+            os.write(fd, b"\t")
+            wait_for(b"Type to filter")
+            os.write(fd, b"topic")
+            time.sleep(0.1)
+        if resume_id or shell:
+            os.write(fd, b"\t")
+            wait_for(b"Program")
+        if resume_id:
+            # Shell -> Antigravity -> Codex; then New -> Resume -> Latest -> By ID.
+            for key in [b"\x1b[B"] * 2 + [b"\x1b[C"] * 3:
+                os.write(fd, key)
+                time.sleep(0.05)
+            os.write(fd, b"\t")
+            wait_for(b"Type/paste")
             os.write(fd, b"--last\r")
             # Tcell may position each word independently, omitting unchanged
             # spaces. Match the distinctive warning word in fresh output;
@@ -135,6 +178,10 @@ fi
             assert b"RDPM_HANDOFF" not in output, "invalid ID launched a session"
             os.write(fd, b"\x7f" * 6 + mock_id.encode() + b"\r")
         else:
+            if shell:
+                for _ in range(("","sh","bash","zsh").index(shell)):
+                    os.write(fd, b"\x1b[C")
+                    time.sleep(0.05)
             os.write(fd, b"\r")
         if strict:
             wait_for(b"pull failed:")
@@ -159,9 +206,9 @@ fi
         wait_for(b"RDPM_HANDOFF")
         if deleted_upstream:
             assert b"Warning: pull failed:" in output
-        agent = "Codex" if resume_id else "Shell"
+        agent = "Codex" if resume_id else ("Shell " + shell if shell else "Shell")
         for osc in (0, 30):
-            project = "sample [feature]" if deleted_upstream else "sample"
+            project = "sample [feature]" if deleted_upstream else ("sample [topic]" if select_branch else "sample")
             title = f"\x1b]{osc};{project} — {agent}\x07".encode()
             assert title in output[:output.index(b"RDPM_HANDOFF")], title
         os.write(fd, b"hello\n")

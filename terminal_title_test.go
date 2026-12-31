@@ -26,16 +26,19 @@ func TestTerminalTitle(t *testing.T) {
 }
 
 func TestAgentTitle(t *testing.T) {
-	for _, agent := range agents {
-		want := agent
-		switch {
-		case strings.HasPrefix(agent, "Codex"):
-			want = "Codex"
-		case strings.HasPrefix(agent, "Antigravity"):
-			want = "Antigravity"
-		}
-		if got := agentTitle(agent); got != want {
-			t.Errorf("%s: got %q, want %q", agent, got, want)
+	for _, row := range agentRows {
+		for _, mode := range row.modes {
+			agent := mode.agent
+			want := agent
+			switch {
+			case strings.HasPrefix(agent, "Codex"):
+				want = "Codex"
+			case strings.HasPrefix(agent, "Antigravity"):
+				want = "Antigravity"
+			}
+			if got := agentTitle(agent); got != want {
+				t.Errorf("%s: got %q, want %q", agent, got, want)
+			}
 		}
 	}
 }

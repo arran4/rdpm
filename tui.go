@@ -23,6 +23,10 @@ func eventKey(event *tcell.EventKey) string {
 		if unicode.IsPrint(event.Rune()) {
 			return string(event.Rune())
 		}
+	case tcell.KeyLeft:
+		return "left"
+	case tcell.KeyRight:
+		return "right"
 	case tcell.KeyUp:
 		return "up"
 	case tcell.KeyDown:
@@ -187,7 +191,20 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 	var bs []Branch
 	var ws []Project
 	var cloneURL string
-	askLaunch := false
+	var picker agentPicker
+	var p Project
+	openPicker := func(launch bool) {
+		picker = newAgentPicker(o, launch)
+		if p.Kind == "git" {
+			available, err := branches(p)
+			if err != nil {
+				picker.message = "Cannot list branches: " + err.Error()
+			} else {
+				picker.setBranches(branch, available)
+			}
+		}
+		modal = "Agent"
+	}
 	refresh := func() {
 		var err error
 		ps, err = discover(root)
@@ -202,24 +219,6 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 		branch = Branch{}
 	}
 	refresh()
-	var p Project
-	launchAsked := func() {
-		if !askLaunch {
-			return
-		}
-		askLaunch = false
-		if o.Agent != "Ask me" {
-			e = foregroundSession(p, branch, o)
-			if e != nil {
-				message = e.Error()
-			} else {
-				message = "Session finished"
-			}
-			o.Agent = "Ask me"
-			o.SessionID = ""
-			refresh()
-		}
-	}
 	redraw := true
 	for {
 		if terminalErr != nil {
@@ -269,7 +268,7 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				index: idx, focus: focus, option: opt, options: o, branch: branch,
 				image: image, container: containerLabel(containers, p), message: message,
 				modal: modal, input: input, modalIndex: mi, branches: bs, worktrees: ws,
-				askLaunch: askLaunch,
+				picker: picker,
 			})
 			redraw = false
 		}
@@ -298,11 +297,38 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 		if modal != "" {
 			if k == "esc" {
 				modal = ""
-				askLaunch = false
 				continue
 			}
 			switch modal {
-			case "Branch", "Worktree", "Agent":
+			case "Agent":
+				if k == "\r" || k == "\n" || k == "F10" {
+					updated, ok := picker.accept()
+					if !ok {
+						continue
+					}
+					oldEngine := o.Engine
+					o = updated
+					if selected, ok := picker.selectedBranch(); ok {
+						branch = selected
+					}
+					if oldEngine != o.Engine {
+						refreshEngine()
+					}
+					modal = ""
+					if picker.launch {
+						e = foregroundSession(p, branch, o)
+						if e != nil {
+							message = e.Error()
+						} else {
+							message = "Session finished"
+						}
+						o.Agent, o.SessionID = "Ask me", ""
+						refresh()
+					}
+				} else {
+					picker.key(k)
+				}
+			case "Branch", "Worktree":
 				n := 0
 				var filtered []Branch
 				if modal == "Branch" {
@@ -312,10 +338,8 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 						}
 					}
 					n = len(filtered)
-				} else if modal == "Worktree" {
-					n = len(ws)
 				} else {
-					n = len(agents)
+					n = len(ws)
 				}
 				if k == "up" && mi > 0 {
 					mi--
@@ -333,18 +357,8 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 					case "Worktree":
 						chosen = ws[mi]
 						branch = Branch{}
-					case "Agent":
-						if agents[mi] == "Codex resume by ID" {
-							modal = "Codex session ID"
-							input = o.SessionID
-							message = ""
-							continue
-						}
-						o.Agent = agents[mi]
-						o.SessionID = ""
 					}
 					modal = ""
-					launchAsked()
 				} else if modal == "Branch" {
 					if k == "\x7f" || k == "\b" {
 						input = erase(input)
@@ -357,18 +371,6 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 			default:
 				if k == "\n" || k == "\r" {
 					switch modal {
-					case "Codex session ID":
-						id, err := sessionID(input)
-						if err != nil {
-							message = err.Error()
-							continue
-						}
-						o.Agent = "Codex resume by ID"
-						o.SessionID = id
-						modal = ""
-						message = ""
-						launchAsked()
-						continue
 					case "Root":
 						v, err := rootPath(input)
 						if err == nil {
@@ -490,14 +492,7 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 			modal = "Clone URL"
 			input = ""
 		case "F8":
-			modal = "Agent"
-			mi = 0
-			for i, a := range agents {
-				if a == o.Agent {
-					mi = i
-					break
-				}
-			}
+			openPicker(false)
 		case " ":
 			if focus == 0 {
 				query += k
@@ -506,38 +501,17 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				branch = Branch{}
 				break
 			}
-			switch opt {
-			case 0:
-				o.Fetch = !o.Fetch
-			case 1:
-				o.Pull = !o.Pull
-			case 2:
-				if o.Engine == "podman" {
-					o.Engine = "docker"
-				} else {
-					o.Engine = "podman"
-				}
+			oldEngine := o.Engine
+			toggleOption(&o, opt)
+			if oldEngine != o.Engine {
 				refreshEngine()
-			case 3:
-				modal = "Agent"
-				mi = 0
-			case 4:
-				o.Persist = !o.Persist
-			case 5:
-				o.GPU = !o.GPU
-			case 6:
-				o.YOLO = !o.YOLO
-			case 7:
-				o.FailFastGit = !o.FailFastGit
 			}
 		case "F10", "\r", "\n":
 			if p.Path == "" {
 				continue
 			}
 			if o.Agent == "Ask me" {
-				modal = "Agent"
-				mi = 1
-				askLaunch = true
+				openPicker(true)
 			} else {
 				e = foregroundSession(p, branch, o)
 				if e != nil {

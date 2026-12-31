@@ -112,7 +112,7 @@ func agentTitle(agent string) string {
 	switch agent {
 	case "Codex resume", "Codex latest", "Codex resume by ID":
 		return "Codex"
-	case "Antigravity continue":
+	case "Antigravity continue", "Antigravity continue by ID":
 		return "Antigravity"
 	default:
 		return agent
