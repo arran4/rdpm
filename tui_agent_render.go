@@ -72,7 +72,9 @@ func (c canvas) agentModal(p agentPicker) {
 	if note == "" {
 		o := p.options
 		o.Agent = p.mode().agent
-		if yoloNote(o) != "" {
+		if _, usage := agyUsageRuntime(o.Agent); usage {
+			note = "Usage only; project launch options ignored"
+		} else if yoloNote(o) != "" {
 			note = "YOLO unavailable for OpenCode"
 		}
 	}

@@ -19,6 +19,7 @@ var agentRows = []agentRow{
 	{"Antigravity", []agentMode{{"New", "Antigravity", false}, {"Continue", "Antigravity continue", false}, {"By ID", "Antigravity continue by ID", true}}},
 	{"Codex", []agentMode{{"New", "Codex", false}, {"Resume", "Codex resume", false}, {"Latest", "Codex latest", false}, {"By ID", "Codex resume by ID", true}}},
 	{"OpenCode", []agentMode{{"Server", "OpenCode server", false}}},
+	{"AGY usage", []agentMode{{"Podman", "AGY usage podman", false}, {"Docker", "AGY usage docker", false}, {"Host", "AGY usage host", false}}},
 }
 
 const (
@@ -189,7 +190,7 @@ func (p *agentPicker) key(k string) {
 }
 
 func (p *agentPicker) accept() (Options, bool) {
-	if len(p.branches) > 0 {
+	if _, usage := agyUsageRuntime(p.mode().agent); !usage && len(p.branches) > 0 {
 		if _, ok := p.selectedBranch(); !ok {
 			p.message = "Select a matching branch or clear the filter"
 			p.focus = agentFocusBranch

@@ -87,6 +87,10 @@ func displayStatus(v uiView, p Project) string {
 }
 
 func preview(v uiView) []string {
+	if runtime, ok := agyUsageRuntime(v.options.Agent); ok {
+		step, _ := agyUsageStep(runtime)
+		return []string{"No Git changes or workspace mount", formatStep(step)}
+	}
 	if v.selected.Path == "" {
 		return []string{"Select a project to preview its launch."}
 	}
