@@ -194,6 +194,16 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 	var branch Branch
 	var chosen Project
 	message := ""
+	recent, err := loadRecent()
+	if err != nil {
+		message = "Recent launch history unavailable: " + err.Error()
+	}
+	remember := func(p Project, b Branch, o Options) {
+		recent = rememberRecent(recent, p, b, o)
+		if err := saveRecent(recent); err != nil {
+			fmt.Fprintln(os.Stderr, "Warning: could not save recent configuration:", err)
+		}
+	}
 	modal := ""
 	input := ""
 	mi := 0
@@ -212,6 +222,7 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				picker.setBranches(branch, available)
 			}
 		}
+		picker.setRecent(recent, p.Path)
 		modal = "Agent"
 	}
 	refresh := func() {
@@ -272,6 +283,8 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 		}
 		redraw = redraw || dirty
 		if redraw {
+			w, h := screen.Size()
+			picker.optionColumns = agentOptionColumns(w, h)
 			renderUI(screen, uiView{
 				root: root, query: query, list: list, selected: p, statuses: statuses,
 				index: idx, focus: focus, option: opt, options: o, branch: branch,
@@ -332,6 +345,7 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 							o.Agent, o.SessionID = "Ask me", ""
 							continue
 						}
+						remember(p, branch, o)
 						e = foregroundSession(p, branch, o)
 						if e != nil {
 							message = e.Error()
@@ -533,6 +547,7 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 			if o.Agent == "Ask me" {
 				openPicker(true)
 			} else {
+				remember(p, branch, o)
 				e = foregroundSession(p, branch, o)
 				if e != nil {
 					message = e.Error()

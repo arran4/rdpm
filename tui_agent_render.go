@@ -6,8 +6,15 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
+func agentOptionColumns(w, h int) int {
+	if min(w-2, 96)-6 >= 56 && min(h-2, 35)-7 >= (optionCount+1)/2 {
+		return 2
+	}
+	return 1
+}
+
 func (c canvas) agentModal(p agentPicker) {
-	height, width := min(c.h-2, 22), min(c.w-2, 76)
+	height, width := min(c.h-2, 35), min(c.w-2, 96)
 	r := rect{(c.w - width) / 2, (c.h - height) / 2, width, height}
 	c.fill(r, c.p.normal)
 	title := "Choose agent"
@@ -20,55 +27,48 @@ func (c canvas) agentModal(p agentPicker) {
 	if p.launch {
 		first = 1
 	}
-	gridH := len(agentRows) - first
-	idH := 0
-	if p.mode().id {
-		idH = 2
+	cols := agentOptionColumns(c.w, c.h)
+	type section struct {
+		focus, height int
+		title         string
+		draw          func(rect)
 	}
-	cols := 2
-	if body.w < 56 {
-		cols = 1
+	var sections []section
+	if len(p.recent) > 0 {
+		sections = append(sections, section{agentFocusRecent, len(p.recent) + 4, "Recent configurations", func(r rect) { c.agentRecent(r, p) }})
 	}
-	optionsH := (optionCount + cols - 1) / cols
-	branchH := 0
+	sections = append(sections, section{agentFocusOptions, (optionCount+cols-1)/cols + 2, "Options", func(r rect) { c.agentOptions(r, p, cols) }})
 	if len(p.branches) > 0 {
-		branchH = 3
+		sections = append(sections, section{agentFocusBranch, 5, "Branch", func(r rect) { c.agentBranch(r, p) }})
 	}
-	// A short terminal shows the focused section, with Tab always
-	// reaching the remaining sections. Never hide the focused control.
-	if body.h >= gridH+idH+1+optionsH+branchH {
-		c.row(body, 0, " Options", c.p.accent)
-		c.agentOptions(rect{body.x, body.y + 1, body.w, optionsH}, p, cols)
-		y := body.y + 1 + optionsH
-		if branchH > 0 {
-			c.agentBranch(rect{body.x, y, body.w, branchH}, p)
-			y += branchH
+	sections = append(sections, section{agentFocusGrid, len(agentRows) - first + 2, "Program / mode", func(r rect) { c.agentGrid(r, p, first) }})
+	if p.mode().id {
+		sections = append(sections, section{agentFocusID, 4, "Session ID", func(r rect) { c.agentID(r, p) }})
+	}
+	// Every Tab section has a visible box. Compact terminals show the
+	// focused section only, so it always has space for its controls.
+	required := 0
+	for _, s := range sections {
+		required += s.height
+	}
+	y := body.y
+	for _, s := range sections {
+		focused := p.focus == s.focus
+		if required > body.h && !focused {
+			continue
 		}
-		c.agentGrid(rect{body.x, y, body.w, gridH}, p, first)
-		y += gridH
-		if idH > 0 {
-			c.agentID(rect{body.x, y, body.w, idH}, p)
+		h := s.height
+		if required > body.h {
+			h = body.h
 		}
-	} else {
-		switch p.focus {
-		case agentFocusOptions:
-			c.row(body, 0, " "+p.mode().agent+" · Options", c.p.accent)
-			c.agentOptions(rect{body.x, body.y + 1, body.w, body.h - 1}, p, cols)
-		case agentFocusBranch:
-			c.agentBranch(body, p)
-		case agentFocusID:
-			c.row(body, 0, " "+p.mode().agent, c.p.accent)
-			c.agentID(rect{body.x, body.y + 1, body.w, body.h - 1}, p)
-		default:
-			if idH > 0 && body.h > gridH {
-				c.agentGrid(rect{body.x, body.y, body.w, body.h - 1}, p, first)
-				c.row(body, body.h-1, " Tab to enter session ID", c.p.dim)
-			} else {
-				c.agentGrid(body, p, first)
-			}
-		}
+		sectionBody := c.panel(rect{body.x, y, body.w, h}, s.title, focused)
+		s.draw(sectionBody)
+		y += h
 	}
 	note := p.message
+	if note == "" && p.recentEdited() {
+		note = "Draft edited; Space in Recent restores selection"
+	}
 	if note == "" {
 		o := p.options
 		o.Agent = p.mode().agent
@@ -81,18 +81,57 @@ func (c canvas) agentModal(p agentPicker) {
 	c.row(inner, inner.h-3, " "+note, c.p.warning)
 	hint := " ↑↓ Program  ←→ Mode"
 	switch p.focus {
+	case agentFocusRecent:
+		hint = " ↑↓ Choose · Tab edit"
 	case agentFocusID:
 		hint = " Type/paste session UUID"
 	case agentFocusBranch:
 		hint = " ↑↓ Branch  Type to filter"
 	case agentFocusOptions:
-		hint = " ↑↓ Move  Space toggle"
+		hint = " Arrows move · Space toggle"
 	}
 	c.row(inner, inner.h-2, hint, c.p.dim)
 	if p.launch {
 		c.row(inner, inner.h-1, " Tab fields · Enter run · Esc", c.p.accent)
 	} else {
 		c.row(inner, inner.h-1, " Tab fields · Enter set · Esc", c.p.accent)
+	}
+}
+
+func (c canvas) agentRecent(r rect, p agentPicker) {
+	if r.h <= 0 || len(p.recent) == 0 {
+		return
+	}
+	listH := min(len(p.recent), max(1, r.h-2))
+	first := max(0, p.recentIndex-listH+1)
+	for i := first; i < len(p.recent) && i < first+listH; i++ {
+		record := p.recent[i]
+		label := fmt.Sprintf("Recent %d", i+1)
+		if i == 0 {
+			label = "Use previous config"
+		}
+		style := c.p.normal
+		if i == p.recentIndex {
+			label = "› " + label
+			style = c.p.selected
+			if p.focus == agentFocusRecent {
+				style = c.p.focused
+			}
+		}
+		if r.w < 56 {
+			c.row(r, i-first, label, style)
+		} else {
+			c.row(r, i-first, label+" · "+record.Options.Agent+" / "+record.Options.Engine, style)
+		}
+	}
+	record := p.recent[p.recentIndex]
+	summary := recentSummary(record)
+	if r.w < 56 {
+		c.row(r, listH, record.Options.Agent+" / "+record.Options.Engine, c.p.dim)
+		c.row(r, listH+1, "Tab: full options & branch", c.p.dim)
+	} else {
+		c.row(r, listH, summary, c.p.dim)
+		c.row(r, listH+1, recentBranchSummary(record, p.projectPath), c.p.dim)
 	}
 }
 
