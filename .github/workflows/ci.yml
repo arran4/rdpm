@@ -95,6 +95,7 @@ jobs:
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm"
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --resume-id
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --agy-usage
+          python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --agy-usage-host
           python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --previous-config
           for shell in sh bash zsh; do
             python3 scripts/test-tui-pty.py "$RUNNER_TEMP/rdpm" --shell="$shell"

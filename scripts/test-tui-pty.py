@@ -19,7 +19,8 @@ binary = os.path.abspath(sys.argv[1])
 resume_id = "--resume-id" in sys.argv[2:]
 shell = next((arg.split("=", 1)[1] for arg in sys.argv[2:] if arg.startswith("--shell=")), "")
 grid_options = "--grid-options" in sys.argv[2:]
-agy_usage = "--agy-usage" in sys.argv[2:]
+agy_host = "--agy-usage-host" in sys.argv[2:]
+agy_usage = "--agy-usage" in sys.argv[2:] or agy_host
 previous_config = "--previous-config" in sys.argv[2:]
 if previous_config:
     shell = "zsh"
@@ -108,6 +109,20 @@ fi
 """)
     launcher.chmod(0o755)
     (tools / "run-dev-docker.sh").symlink_to(launcher.name)
+    agy = tools / "agy"
+    agy.write_text("""#!/bin/sh
+set -eu
+test -t 0
+test "$(stty -g)" = "$RDPM_INITIAL_TTY"
+test "$#" = 1
+test "$1" = usage
+test -z "${SANDBOX_NAME:-}"
+printf '\\nRDPM_HANDOFF\\n'
+IFS= read -r line
+test "$line" = hello
+printf 'RDPM_RETURN_OK\\n'
+""")
+    agy.chmod(0o755)
     qdbus = tools / "qdbus6"
     qdbus.write_text("#!/bin/sh\nprintf '%s\\n' '%w : %n'\n")
     qdbus.chmod(0o755)
@@ -196,6 +211,10 @@ fi
             for _ in range(4):
                 os.write(fd, b"\x1b[B")
                 time.sleep(0.05)
+            # Host is first; retain the Podman acceptance by moving right once.
+            if not agy_host:
+                os.write(fd, b"\x1b[C")
+                time.sleep(0.05)
             os.write(fd, b"\r")
         elif resume_id:
             # Shell -> Antigravity -> Codex; then New -> Resume -> Latest -> By ID.
@@ -240,7 +259,7 @@ fi
         wait_for(b"RDPM_HANDOFF")
         if deleted_upstream:
             assert b"Warning: pull failed:" in output
-        agent = "AGY usage podman" if agy_usage else ("Codex" if resume_id else ("Shell " + shell if shell else "Shell"))
+        agent = ("AGY usage host" if agy_host else "AGY usage podman") if agy_usage else ("Codex" if resume_id else ("Shell " + shell if shell else "Shell"))
         for osc in (0, 30):
             project = "AGY usage" if agy_usage else ("sample [feature]" if deleted_upstream else ("sample [topic]" if select_branch else "sample"))
             title = f"\x1b]{osc};{project} — {agent}\x07".encode()
