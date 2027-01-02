@@ -2,6 +2,7 @@
 """Exercise real terminal ownership and a foreground launcher without containers."""
 import errno
 import fcntl
+import json
 import os
 import pathlib
 import pty
@@ -19,6 +20,9 @@ resume_id = "--resume-id" in sys.argv[2:]
 shell = next((arg.split("=", 1)[1] for arg in sys.argv[2:] if arg.startswith("--shell=")), "")
 grid_options = "--grid-options" in sys.argv[2:]
 agy_usage = "--agy-usage" in sys.argv[2:]
+previous_config = "--previous-config" in sys.argv[2:]
+if previous_config:
+    shell = "zsh"
 assert shell in ("", "sh", "bash", "zsh")
 assert not (resume_id and shell)
 deleted_upstream = "--deleted-upstream" in sys.argv[2:]
@@ -107,10 +111,17 @@ fi
     qdbus = tools / "qdbus6"
     qdbus.write_text("#!/bin/sh\nprintf '%s\\n' '%w : %n'\n")
     qdbus.chmod(0o755)
+    if previous_config:
+        state = pathlib.Path(tmp) / "state" / "rdpm"
+        state.mkdir(parents=True)
+        (state / "recent-launches.json").write_text(json.dumps([{
+            "Options": {"Engine": "podman", "Agent": "Shell zsh", "YOLO": True},
+        }]))
     pid, fd = pty.fork()
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 120, 0, 0))
         os.environ["TERM"] = "xterm-256color"
+        os.environ["XDG_STATE_HOME"] = str(pathlib.Path(tmp) / "state")
         os.environ["KONSOLE_VERSION"] = "260800"
         os.environ["KONSOLE_DBUS_SERVICE"] = ":1.123"
         os.environ["KONSOLE_DBUS_SESSION"] = "/Sessions/1"
@@ -174,10 +185,13 @@ fi
             wait_for(b"Type to filter")
             os.write(fd, b"topic")
             time.sleep(0.1)
-        if resume_id or shell or agy_usage:
+        if (resume_id or shell or agy_usage) and not previous_config:
             os.write(fd, b"\t")
             wait_for(b"Program")
-        if agy_usage:
+        if previous_config:
+            wait_for(b"Use previous config")
+            os.write(fd, b"\r")
+        elif agy_usage:
             # Shell -> Antigravity -> Codex -> OpenCode -> AGY usage.
             for _ in range(4):
                 os.write(fd, b"\x1b[B")

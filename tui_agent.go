@@ -27,6 +27,7 @@ const (
 	agentFocusID
 	agentFocusOptions
 	agentFocusBranch
+	agentFocusRecent
 )
 
 // All edits stay in the draft until the dialog is accepted.
@@ -38,6 +39,10 @@ type agentPicker struct {
 	branches                []Branch
 	branchIndex             int
 	branchQuery             string
+	recent                  []recentLaunch
+	recentIndex             int
+	projectPath             string
+	optionColumns           int
 }
 
 func newAgentPicker(o Options, launch bool) agentPicker {
@@ -63,6 +68,9 @@ func (p agentPicker) mode() agentMode {
 
 func (p *agentPicker) moveFocus(back bool) {
 	areas := []int{agentFocusOptions}
+	if len(p.recent) > 0 {
+		areas = append([]int{agentFocusRecent}, areas...)
+	}
 	if len(p.branches) > 0 {
 		areas = append(areas, agentFocusBranch)
 	}
@@ -132,6 +140,15 @@ func (p *agentPicker) key(k string) {
 		return
 	}
 	switch p.focus {
+	case agentFocusRecent:
+		switch k {
+		case "up", "left":
+			p.selectRecent(max(0, p.recentIndex-1))
+		case "down", "right":
+			p.selectRecent(min(len(p.recent)-1, p.recentIndex+1))
+		case " ":
+			p.selectRecent(p.recentIndex)
+		}
 	case agentFocusGrid:
 		switch k {
 		case "up", "down":
@@ -183,6 +200,17 @@ func (p *agentPicker) key(k string) {
 			p.option = (p.option + optionCount - 1) % optionCount
 		case "down":
 			p.option = (p.option + 1) % optionCount
+		case "left", "right":
+			if p.optionColumns == 2 {
+				d := (optionCount + 1) / 2
+				if k == "left" {
+					d = -d
+				}
+				next := p.option + d
+				if next >= 0 && next < optionCount {
+					p.option = next
+				}
+			}
 		case " ":
 			toggleOption(&p.options, p.option)
 		}
@@ -209,4 +237,70 @@ func (p *agentPicker) accept() (Options, bool) {
 		o.SessionID = id
 	}
 	return o, true
+}
+
+// Apply only to the picker draft. Esc does not change the user's launch
+// configuration or history, including when the latest recent choice is shown.
+func (p *agentPicker) setRecent(recent []recentLaunch, path string) {
+	p.recent, p.projectPath = recent, path
+	if len(recent) > 0 {
+		p.selectRecent(0)
+		p.focus = agentFocusRecent
+	}
+}
+
+func (p *agentPicker) selectRecent(index int) {
+	if index < 0 || index >= len(p.recent) {
+		return
+	}
+	p.recentIndex = index
+	r := p.recent[index]
+	p.options = r.Options
+	p.input, p.message = "", ""
+	for i, row := range agentRows {
+		for j, mode := range row.modes {
+			if mode.agent == p.options.Agent {
+				p.row, p.col = i, j
+			}
+		}
+	}
+	p.branchQuery, p.branchIndex = "", 0
+	if len(p.branches) > 0 && r.Path == p.projectPath && r.Branch.Name != "" {
+		for i, branch := range p.branches {
+			if branch.Name == r.Branch.Name && branch.Remote == r.Branch.Remote {
+				p.branchIndex = i
+				return
+			}
+		}
+		// Retain the exact saved branch rather than silently launching a
+		// different one. Existing explicit switch failure protects the run.
+		p.branches = append(p.branches, r.Branch)
+		p.branchIndex = len(p.branches) - 1
+	}
+}
+
+func (p agentPicker) recentEdited() bool {
+	if len(p.recent) == 0 {
+		return false
+	}
+	r := p.recent[p.recentIndex]
+	o := p.options
+	o.Agent, o.SessionID = p.mode().agent, ""
+	if o != r.Options {
+		return true
+	}
+	if len(p.branches) == 0 || p.mode().agent == "Ask me" {
+		return false
+	}
+	if _, usage := agyUsageRuntime(o.Agent); usage {
+		return false
+	}
+	b, ok := p.selectedBranch()
+	if !ok {
+		return true
+	}
+	if r.Path != p.projectPath {
+		return b.Name != ""
+	}
+	return b.Name != r.Branch.Name || b.Remote != r.Branch.Remote
 }
