@@ -18,6 +18,7 @@ binary = os.path.abspath(sys.argv[1])
 resume_id = "--resume-id" in sys.argv[2:]
 shell = next((arg.split("=", 1)[1] for arg in sys.argv[2:] if arg.startswith("--shell=")), "")
 grid_options = "--grid-options" in sys.argv[2:]
+agy_usage = "--agy-usage" in sys.argv[2:]
 assert shell in ("", "sh", "bash", "zsh")
 assert not (resume_id and shell)
 deleted_upstream = "--deleted-upstream" in sys.argv[2:]
@@ -32,6 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp) / "projects"
     sample = root / "sample"
     sample.mkdir(parents=True)
+    if agy_usage:
+        sample.rmdir()
     if deleted_upstream or select_branch:
         remote = pathlib.Path(tmp) / "origin"
         def git(directory, *args):
@@ -69,7 +72,15 @@ if [ "${RDPM_TEST_GRID_OPTIONS:-}" = 1 ]; then
 else
     test "${0##*/}" = run-dev-podman.sh
 fi
-if [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
+if [ "${RDPM_TEST_AGY_USAGE:-}" = 1 ]; then
+    test "$#" = 5
+    test "$1" = --ephemeral-container
+    test "$2" = --no-workspace-mount
+    test "$3" = --
+    test "$4" = agy
+    test "$5" = usage
+    test "$SANDBOX_NAME" = rdpm-agy-usage
+elif [ "${RDPM_TEST_RESUME_ID:-}" = 1 ]; then
     test "$#" = 5
     test "$1" = --
     test "$2" = codex
@@ -107,6 +118,8 @@ fi
         os.environ.pop("STY", None)
         os.environ["RDPM_TEST_RESUME_ID"] = "1" if resume_id else "0"
         os.environ["RDPM_TEST_SHELL"] = shell
+        os.environ["RDPM_TEST_AGY_USAGE"] = "1" if agy_usage else "0"
+        os.environ.pop("SANDBOX_NAME", None)
         os.environ["RDPM_TEST_GRID_OPTIONS"] = "1" if grid_options else "0"
         os.environ["RDPM_TEST_SELECT_BRANCH"] = "1" if select_branch else "0"
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
@@ -137,7 +150,8 @@ fi
 
     try:
         wait_for("\x1b]30;RDPM — Projects\x07".encode())
-        wait_for(b"sample")
+        if not agy_usage:
+            wait_for(b"sample")
         if strict_tui:
             # Tab to options, wrap from first to last, toggle strict mode.
             os.write(fd, b"\t")
@@ -160,10 +174,16 @@ fi
             wait_for(b"Type to filter")
             os.write(fd, b"topic")
             time.sleep(0.1)
-        if resume_id or shell:
+        if resume_id or shell or agy_usage:
             os.write(fd, b"\t")
             wait_for(b"Program")
-        if resume_id:
+        if agy_usage:
+            # Shell -> Antigravity -> Codex -> OpenCode -> AGY usage.
+            for _ in range(4):
+                os.write(fd, b"\x1b[B")
+                time.sleep(0.05)
+            os.write(fd, b"\r")
+        elif resume_id:
             # Shell -> Antigravity -> Codex; then New -> Resume -> Latest -> By ID.
             for key in [b"\x1b[B"] * 2 + [b"\x1b[C"] * 3:
                 os.write(fd, key)
@@ -206,9 +226,9 @@ fi
         wait_for(b"RDPM_HANDOFF")
         if deleted_upstream:
             assert b"Warning: pull failed:" in output
-        agent = "Codex" if resume_id else ("Shell " + shell if shell else "Shell")
+        agent = "AGY usage podman" if agy_usage else ("Codex" if resume_id else ("Shell " + shell if shell else "Shell"))
         for osc in (0, 30):
-            project = "sample [feature]" if deleted_upstream else ("sample [topic]" if select_branch else "sample")
+            project = "AGY usage" if agy_usage else ("sample [feature]" if deleted_upstream else ("sample [topic]" if select_branch else "sample"))
             title = f"\x1b]{osc};{project} — {agent}\x07".encode()
             assert title in output[:output.index(b"RDPM_HANDOFF")], title
         os.write(fd, b"hello\n")

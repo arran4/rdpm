@@ -23,6 +23,9 @@ func defaultOptions() Options {
 }
 
 func command(o Options) (Step, error) {
+	if runtime, ok := agyUsageRuntime(o.Agent); ok {
+		return agyUsageStep(runtime)
+	}
 	if o.Engine != "podman" && o.Engine != "docker" {
 		return Step{}, fmt.Errorf("unknown engine")
 	}
@@ -160,6 +163,9 @@ func gitSyncError(operation string, err error, failFast bool) error {
 }
 
 func execute(p Project, b Branch, o Options, onReady func()) error {
+	if runtime, ok := agyUsageRuntime(o.Agent); ok {
+		return executeAGYUsage(p.Path, runtime)
+	}
 	if p.Kind == "worktree" {
 		return fmt.Errorf("linked worktree container mounts are not supported yet; choose the main checkout")
 	}

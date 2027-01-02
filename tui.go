@@ -129,7 +129,12 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 	foregroundSession := func(p Project, b Branch, o Options) error {
 		err := foreground(func() error {
 			branch := ""
-			setTitle(projectTitle(p, branch, agentTitle(o.Agent)))
+			_, usage := agyUsageRuntime(o.Agent)
+			titleProject := p
+			if usage {
+				titleProject = Project{Path: "AGY usage", Name: "AGY usage"}
+			}
+			setTitle(projectTitle(titleProject, branch, agentTitle(o.Agent)))
 			err := execute(p, b, o, func() {
 				branch = activeTitleBranch(p)
 				setTitle(projectTitle(p, branch, agentTitle(o.Agent)))
@@ -139,8 +144,12 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				state = "Failed"
 				fmt.Fprintln(os.Stderr, err)
 			}
-			setTitle(projectTitle(p, branch, state))
-			fmt.Fprint(os.Stdout, "\nPress Enter to return to RDPM (copy any resume ID first): ")
+			setTitle(projectTitle(titleProject, branch, state))
+			if usage {
+				fmt.Fprint(os.Stdout, "\nPress Enter to return to RDPM: ")
+			} else {
+				fmt.Fprint(os.Stdout, "\nPress Enter to return to RDPM (copy any resume ID first): ")
+			}
 			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 			return err
 		})
@@ -308,22 +317,32 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 					}
 					oldEngine := o.Engine
 					o = updated
-					if selected, ok := picker.selectedBranch(); ok {
-						branch = selected
+					if _, usage := agyUsageRuntime(o.Agent); !usage {
+						if selected, ok := picker.selectedBranch(); ok {
+							branch = selected
+						}
 					}
 					if oldEngine != o.Engine {
 						refreshEngine()
 					}
 					modal = ""
 					if picker.launch {
+						if _, usage := agyUsageRuntime(o.Agent); !usage && p.Path == "" {
+							message = "Select a project or choose AGY usage"
+							o.Agent, o.SessionID = "Ask me", ""
+							continue
+						}
 						e = foregroundSession(p, branch, o)
 						if e != nil {
 							message = e.Error()
 						} else {
 							message = "Session finished"
 						}
+						_, usage := agyUsageRuntime(o.Agent)
 						o.Agent, o.SessionID = "Ask me", ""
-						refresh()
+						if !usage {
+							refresh()
+						}
 					}
 				} else {
 					picker.key(k)
@@ -507,7 +526,8 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				refreshEngine()
 			}
 		case "F10", "\r", "\n":
-			if p.Path == "" {
+			if _, usage := agyUsageRuntime(o.Agent); !usage && p.Path == "" && o.Agent != "Ask me" {
+				message = "Select a project or choose AGY usage (F8)"
 				continue
 			}
 			if o.Agent == "Ask me" {
@@ -519,7 +539,9 @@ func runUI(screen tcell.Screen, root, query string, setTitle func(string), failF
 				} else {
 					message = "Session finished"
 				}
-				refresh()
+				if _, usage := agyUsageRuntime(o.Agent); !usage {
+					refresh()
+				}
 			}
 		case "\x7f", "\b":
 			if focus == 0 {
