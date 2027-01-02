@@ -19,7 +19,7 @@ var agentRows = []agentRow{
 	{"Antigravity", []agentMode{{"New", "Antigravity", false}, {"Continue", "Antigravity continue", false}, {"By ID", "Antigravity continue by ID", true}}},
 	{"Codex", []agentMode{{"New", "Codex", false}, {"Resume", "Codex resume", false}, {"Latest", "Codex latest", false}, {"By ID", "Codex resume by ID", true}}},
 	{"OpenCode", []agentMode{{"Server", "OpenCode server", false}}},
-	{"AGY usage", []agentMode{{"Podman", "AGY usage podman", false}, {"Docker", "AGY usage docker", false}, {"Host", "AGY usage host", false}}},
+	{"AGY usage", []agentMode{{"Host", "AGY usage host", false}, {"Podman", "AGY usage podman", false}, {"Docker", "AGY usage docker", false}}},
 }
 
 const (

@@ -92,6 +92,55 @@ func TestAgentPickerNavigation(t *testing.T) {
 	}
 }
 
+func TestAGYUsageHostFirst(t *testing.T) {
+	want := []string{"AGY usage host", "AGY usage podman", "AGY usage docker"}
+	p := newAgentPicker(defaultOptions(), true)
+	p.key("\t")
+	for range 4 {
+		p.key("down")
+	}
+	for i, agent := range want {
+		if p.mode().agent != agent {
+			t.Fatalf("position %d: got %s, want %s", i, p.mode().agent, agent)
+		}
+		o, ok := p.accept()
+		if !ok || o.Agent != agent {
+			t.Fatalf("wrong accepted mode: %+v", o)
+		}
+		restored := newAgentPicker(o, true)
+		if restored.mode().agent != agent {
+			t.Fatalf("configured mode restored incorrectly: %s", restored.mode().agent)
+		}
+		restored.setRecent([]recentLaunch{{Options: o}}, "")
+		if got, ok := restored.accept(); !ok || got.Agent != agent {
+			t.Fatalf("recent mode restored incorrectly: %+v", got)
+		}
+		p.key("right")
+	}
+	for i := len(want) - 1; i >= 0; i-- {
+		if p.mode().agent != want[i] {
+			t.Fatalf("reverse position %d: got %s, want %s", i, p.mode().agent, want[i])
+		}
+		p.key("left")
+	}
+	// Verify real wide screen places the visible labels in that order.
+	v := exampleView()
+	v.modal = "Agent"
+	v.picker = p
+	screen := simulated(t, 120, 32)
+	renderUI(screen, v)
+	got := screenText(screen)
+	start := strings.Index(got, "AGY usage")
+	if start < 0 {
+		t.Fatalf("usage row missing:\n%s", got)
+	}
+	row := strings.SplitN(got[start:], "\n", 2)[0]
+	host, podman, docker := strings.Index(row, "Host"), strings.Index(row, "Podman"), strings.Index(row, "Docker")
+	if host < 0 || podman <= host || docker <= podman {
+		t.Fatalf("usage row order not visible:\n%s", got)
+	}
+}
+
 func TestAntigravityConversationID(t *testing.T) {
 	for _, yolo := range []bool{true, false} {
 		o := defaultOptions()
